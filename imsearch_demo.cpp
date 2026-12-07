@@ -329,7 +329,7 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 								case Person_LastName: return strcmp(lhs.mLastName, rhs.mLastName) > 0;
 								case Person_Country: return strcmp(lhs.mCountry, rhs.mCountry) > 0;
 								case Person_Hobby: return strcmp(lhs.mHobby, rhs.mHobby) > 0;
-								default: return true;
+								default: return false;
 								}
 							});
 
