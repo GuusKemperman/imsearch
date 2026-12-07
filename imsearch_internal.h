@@ -4,19 +4,15 @@
 
 #ifndef IMGUI_DISABLE
 
-#include <cstddef>
 #include <cstdint>
 #include <cctype>
 
 #include <string>
 #include <vector>
-#include <memory>
-#include <string>
 #include <stack>
 #include <algorithm>
+#include <functional>
 #include <unordered_map>
-#include <type_traits>
-#include <numeric>
 #include <limits>
 
 namespace ImSearch
@@ -120,10 +116,10 @@ namespace ImSearch
 
 	struct Input
 	{
-		ImSearchFlags mFlags{};
 		std::vector<Searchable> mEntries{};
 		std::vector<float> mBonuses{};
 		std::string mUserQuery{};
+		float mCutoffStrength = sDefaultCutoffStrength;
 	};
 
 	struct ReusableBuffers
@@ -136,7 +132,10 @@ namespace ImSearch
 	{
 		std::vector<IndexT> mDisplayOrder{};
 		static constexpr IndexT sDisplayEndFlag = static_cast<IndexT>(1) << static_cast<IndexT>(std::numeric_limits<IndexT>::digits - 1);
-	
+
+		static IndexT GetIndex(IndexT displayOrderEntry) { return displayOrderEntry & ~sDisplayEndFlag; }
+		static bool IsEnd(IndexT displayOrderEntry) { return (displayOrderEntry & sDisplayEndFlag) != 0; }
+
 		std::string mPreviewText{};
 	};
 
@@ -155,6 +154,7 @@ namespace ImSearch
 
 	struct LocalContext
 	{
+		ImSearchFlags mFlags{};
 		Input mInput{};
 
 		std::vector<DisplayCallbacks> mDisplayCallbacks{};
@@ -214,17 +214,17 @@ namespace ImSearch
 	// [SECTION] Future API candidates
 	//-----------------------------------------------------------------------------
 
-	int GetNumItemsFilteredOut();
+	IMSEARCH_API int GetNumItemsFilteredOut();
 
-	float GetCutoffStrength();
+	IMSEARCH_API float GetCutoffStrength();
 
-	void SetPreviewText(const char* preview);
+	IMSEARCH_API void SetPreviewText(const char* preview);
 
-	const char* GetPreviewText();
+	IMSEARCH_API const char* GetPreviewText();
 
-	void BeginHighlightZone(const char* textToHighlight);
+	IMSEARCH_API void BeginHighlightZone(const char* textToHighlight);
 
-	void EndHighlightZone();
+	IMSEARCH_API void EndHighlightZone();
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Fuzzy Searching & String Functions

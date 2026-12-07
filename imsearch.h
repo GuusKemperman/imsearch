@@ -288,13 +288,16 @@ namespace ImSearch
 		template<class T> struct remove_reference { typedef T type; };
 		template<class T> struct remove_reference<T&> { typedef T type; };
 		template<class T> struct remove_reference<T&&> { typedef T type; };
+		template<class T> struct remove_const { typedef T type; };
+		template<class T> struct remove_const<const T> { typedef T type; };
+		template<class T> struct remove_cvref { typedef typename remove_const<typename remove_reference<T>::type>::type type; };
 	}
 }
 
 template <typename T>
 void ImSearch::SearchableItem(const char* name, T&& callback)
 {
-	using TNonRef = typename Internal::remove_reference<T>::type;
+	using TNonRef = typename Internal::remove_cvref<T>::type;
 
 	struct CallbackWrapper
 	{
@@ -316,7 +319,7 @@ void ImSearch::SearchableItem(const char* name, T&& callback)
 template<typename T>
 bool ImSearch::PushSearchable(const char* name, T&& callback)
 {
-	using TNonRef = typename Internal::remove_reference<T>::type;
+	using TNonRef = typename Internal::remove_cvref<T>::type;
 	TNonRef moveable{ static_cast<decltype(callback)>(callback) };
 	return Internal::PushSearchable(
 		name,
@@ -359,7 +362,7 @@ bool ImSearch::PushSearchable(const char* name, T&& callback)
 template<typename T>
 void ImSearch::PopSearchable(T&& callback)
 {
-	using TNonRef = typename Internal::remove_reference<T>::type;
+	using TNonRef = typename Internal::remove_cvref<T>::type;
 	TNonRef moveable{ static_cast<decltype(callback)>(callback) };
 	Internal::PopSearchable(
 		&moveable,
