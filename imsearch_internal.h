@@ -214,17 +214,17 @@ namespace ImSearch
 	// [SECTION] Future API candidates
 	//-----------------------------------------------------------------------------
 
-	int GetNumItemsFilteredOut();
+	IMSEARCH_API int GetNumItemsFilteredOut();
 
-	float GetCutoffStrength();
+	IMSEARCH_API float GetCutoffStrength();
 
-	void SetPreviewText(const char* preview);
+	IMSEARCH_API void SetPreviewText(const char* preview);
 
-	const char* GetPreviewText();
+	IMSEARCH_API const char* GetPreviewText();
 
-	void BeginHighlightZone(const char* textToHighlight);
+	IMSEARCH_API void BeginHighlightZone(const char* textToHighlight);
 
-	void EndHighlightZone();
+	IMSEARCH_API void EndHighlightZone();
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Fuzzy Searching & String Functions
