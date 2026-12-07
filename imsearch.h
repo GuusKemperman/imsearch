@@ -2,7 +2,11 @@
 #include "imgui.h"
 #ifndef IMGUI_DISABLE
 
-typedef int ImSearchCol;                // -> enum ImSearchCol_
+#ifndef IMSEARCH_API
+#define IMSEARCH_API IMGUI_API
+#endif
+
+typedef int ImSearchCol;               // -> enum ImSearchCol_
 typedef int ImSearchFlags;				// -> enum ImSearchFlags_     // Flags: for BeginSearch()
 
 enum ImSearchFlags_
@@ -26,7 +30,7 @@ struct ImSearchStyle
 	// style colors
 	ImVec4  Colors[ImSearchCol_COUNT]; // Array of styling colors. Indexable with ImSearchCol_ enums.
 
-	ImSearchStyle();
+	IMSEARCH_API ImSearchStyle();
 };
 
 namespace ImSearch
@@ -38,16 +42,16 @@ namespace ImSearch
 	struct ImSearchContext;
 
 	// Creates a new ImSearch context. Call this after ImGui::CreateContext.
-	ImSearchContext* CreateContext();
+	IMSEARCH_API ImSearchContext* CreateContext();
 
 	// Destroys an ImSearch context. Call this before ImGui::DestroyContext. nullptr = destroy current context
-	void DestroyContext(ImSearchContext* ctx = nullptr);
+	IMSEARCH_API void DestroyContext(ImSearchContext* ctx = nullptr);
 
 	// Returns the current context. nullptr if not context has been set.
-	ImSearchContext* GetCurrentContext();
+	IMSEARCH_API ImSearchContext* GetCurrentContext();
 
 	// Sets the current context. 
-	void SetCurrentContext(ImSearchContext* ctx);
+	IMSEARCH_API void SetCurrentContext(ImSearchContext* ctx);
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Begin/End Search contexts
@@ -78,13 +82,13 @@ namespace ImSearch
 	// - BeginSearch must be unique to the current ImGui ID scope, having multiple
 	//   calls to BeginSearch leads to ID collisions. If you need to avoid ID
 	//   collisions, use ImGui::PushId
-	bool BeginSearch(ImSearchFlags flags = 0);
+	IMSEARCH_API bool BeginSearch(ImSearchFlags flags = 0);
 
 	// Only call EndSearch() if BeginSearch() returns true! Typically called at the end
 	// of an if statement conditioned on BeginSearch(). See example above.
 	// Calls Submit, if Submit was not already explicitly called by the user.
 	// See documentation for Submit below.
-	void EndSearch();
+	IMSEARCH_API void EndSearch();
 
 	// ImSearch is free to invoke your callbacks anywhere between you submitting them,
 	// and you calling EndSearch. Sometimes you need more control over when the callbacks
@@ -115,7 +119,7 @@ namespace ImSearch
 	//	
 	//		ImSearch::EndSearch();
 	//	}
-	void Submit();
+	IMSEARCH_API void Submit();
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Submitting Searchables
@@ -165,7 +169,7 @@ namespace ImSearch
 
 	// Only call PopSearchable() if PushSearchable() returns true! Typically called at the end
 	// of an if statement conditioned on PushSearchable(). See example above PushSearchable.
-	void PopSearchable();
+	IMSEARCH_API void PopSearchable();
 
 	// Only call PopSearchable() if PushSearchable() returns true! Typically called at the end
 	// of an if statement conditioned on PushSearchable(). 
@@ -185,9 +189,9 @@ namespace ImSearch
 	// is within the range of 0.0f to 1.0f. (unless you are using SetRelevancyBonus).
 	// 
 	// The default cut off strength is sDefaultCutoffStrength (see imsearch_internal.h).
-	void PushCutoffStrength(float value);
+	IMSEARCH_API void PushCutoffStrength(float value);
 
-	void PopCutoffStrength();
+	IMSEARCH_API void PopCutoffStrength();
 
 	// You can artificially increase the relevancy for items you think might
 	// be more likely to be what the user is looking for.
@@ -205,7 +209,7 @@ namespace ImSearch
 	// but keep in mind the 'default' relevancy of items, as scored by ImSearch,
 	// is within the range of 0.0f to 1.0f. Normalization is encouraged, to avoid
 	// your bonus dwarfing the similarity score of the text.
-	void SetRelevancyBonus(float bonus);
+	IMSEARCH_API void SetRelevancyBonus(float bonus);
 
 	// You can add synonyms using the following syntax: 
 	//
@@ -217,7 +221,7 @@ namespace ImSearch
 	//		ImSearch::PopSearchable();
 	//	}
 	//
-	void AddSynonym(const char* synonym);
+	IMSEARCH_API void AddSynonym(const char* synonym);
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Searchbars
@@ -225,15 +229,15 @@ namespace ImSearch
 
 	// Shows the default searchbar. Usually placed right after BeginSearch, or
 	// right after calling Submit.
-	void SearchBar(const char* hint = "Search");
+	IMSEARCH_API void SearchBar(const char* hint = "Search");
 
 	// API for setting the user query, the text that the user has typed
 	// and is currently searching for. Used for making custom searchbars.
-	void SetUserQuery(const char* query);
+	IMSEARCH_API void SetUserQuery(const char* query);
 
 	// Will return the text that the user has typed
 	// and is currently searching for.
-	const char* GetUserQuery();
+	IMSEARCH_API const char* GetUserQuery();
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Styling
@@ -243,28 +247,28 @@ namespace ImSearch
 	// You can permanently modify these values through GetStyle().Colors, or 
 	// temporarily modify them with Push/Pop functions below.
 
-	ImSearchStyle& GetStyle();
+	IMSEARCH_API ImSearchStyle& GetStyle();
 
-	ImU32 GetColorU32(ImSearchCol idx, float alpha_mul = 1.0f);
-	const ImVec4& GetStyleColorVec4(ImSearchCol idx);
+	IMSEARCH_API ImU32 GetColorU32(ImSearchCol idx, float alpha_mul = 1.0f);
+	IMSEARCH_API const ImVec4& GetStyleColorVec4(ImSearchCol idx);
 
 	// Use PushStyleX to temporarily modify your ImSearchStyle. The modification
 	// will last until the matching call to PopStyleX. You MUST call a pop for
 	// every push, otherwise you will leak memory! This behaves just like ImGui.
 
 	// Temporarily modify a style color. Don't forget to call PopStyleColor!
-	void PushStyleColor(ImSearchCol idx, ImU32 col);
-	void PushStyleColor(ImSearchCol idx, const ImVec4& col);
+	IMSEARCH_API void PushStyleColor(ImSearchCol idx, ImU32 col);
+	IMSEARCH_API void PushStyleColor(ImSearchCol idx, const ImVec4& col);
 
 	// Undo temporary style color modification(s). Undo multiple pushes at once by increasing count.
-	void PopStyleColor(int count = 1);
+	IMSEARCH_API void PopStyleColor(int count = 1);
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Demo
 	//-----------------------------------------------------------------------------
 
 	// Shows the ImSearch demo window (add imsearch_demo.cpp to your sources!)
-	void ShowDemoWindow(bool* p_open = nullptr);
+	IMSEARCH_API void ShowDemoWindow(bool* p_open = nullptr);
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Internal
@@ -278,8 +282,8 @@ namespace ImSearch
 	{
 		using VTable = bool(*)(int mode, void* ptr1, void* ptr2);
 
-		bool PushSearchable(const char* name, void* callback, VTable vTable);
-		void PopSearchable(void* callback, VTable vTable);
+		IMSEARCH_API bool PushSearchable(const char* name, void* callback, VTable vTable);
+		IMSEARCH_API void PopSearchable(void* callback, VTable vTable);
 
 		template<class T> struct remove_reference { typedef T type; };
 		template<class T> struct remove_reference<T&> { typedef T type; };
