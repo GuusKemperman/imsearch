@@ -22,10 +22,9 @@ namespace ImSearch
 	static void DisplayToUser(const ImSearch::LocalContext& context, const ImSearch::Result& result);
 
 	static bool DoDrawnGlyphsMatch(
-		const ImDrawList& lhsList,
-		const ImDrawIdx* lhsStart,
-		const ImDrawList& rhsList,
-		const ImDrawIdx* rhsStart,
+		const ImDrawList& drawList,
+		int lhsIdxIdx,
+		int rhsIdxIdx,
 		int length);
 
 	static void HighlightSubstrings(const char* substrStart,
@@ -727,16 +726,15 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 	ImGui::PopID();
 }
 
-bool ImSearch::DoDrawnGlyphsMatch(const ImDrawList& lhsList,
-	const ImDrawIdx* lhsStart,
-	const ImDrawList& rhsList,
-	const ImDrawIdx* rhsStart,
+bool ImSearch::DoDrawnGlyphsMatch(const ImDrawList& drawList,
+	int lhsIdxIdx,
+	int rhsIdxIdx,
 	int length)
 {
 	for (int i = 0; i < length; i++)
 	{
-		const ImVec2 expectedCurr = lhsList.VtxBuffer[lhsStart[i]].uv;
-		const ImVec2 actualCurr = rhsList.VtxBuffer[rhsStart[i]].uv;
+		const ImVec2 expectedCurr = drawList.VtxBuffer[drawList.IdxBuffer[lhsIdxIdx + i]].uv;
+		const ImVec2 actualCurr = drawList.VtxBuffer[drawList.IdxBuffer[rhsIdxIdx + i]].uv;
 
 		// use std::not_equal_to instead of != to silence -Wfloat-equal
 		// warnings, for those that want to integrate this library
@@ -981,23 +979,27 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 	const ImU32 textCol = ImSearch::GetColorU32(ImSearchCol_TextHighlighted);
 	const ImU32 textBgCol = ImSearch::GetColorU32(ImSearchCol_TextHighlightedBg);
 
-	ImDrawListSharedData* sharedData = ImGui::GetDrawListSharedData();
-	ImDrawList queryDrawList{ sharedData };
-	queryDrawList.AddDrawCmd();
-	
-	queryDrawList.PushTextureID(ImGui::GetIO().Fonts->TexID);
-	queryDrawList.PushClipRect({ -INFINITY, -INFINITY }, { INFINITY, INFINITY });
-
 	struct DrawnGlyph
 	{
 		DrawnGlyph(ImDrawList& l, char character)
 		{
 			mIdxIdxStart = l.IdxBuffer.size();
-			l.AddText(
-				{},
-				0xffffffff,
-				&character,
-				&character + 1);
+
+			// We just use this to figure out where this glyph falls in the font texture.
+			// make it invisible and zero-area right away so it doesn't actually get rendered
+			{
+				const ImVec2 clipMin = l.GetClipRectMin();
+				const int vtxStart = l.VtxBuffer.size();
+
+				l.AddText(clipMin, IM_COL32_WHITE, &character, &character + 1);
+
+				for (int vtxIdx = vtxStart; vtxIdx < l.VtxBuffer.size(); vtxIdx++)
+				{
+					l.VtxBuffer[vtxIdx].col = 0;
+					l.VtxBuffer[vtxIdx].pos = clipMin;
+				}
+			}
+
 			mIdxIdxEnd = l.IdxBuffer.size();
 		}
 		int mIdxIdxStart{};
@@ -1010,12 +1012,11 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 		const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(*ch)));
 		const char upper = static_cast<char>(std::toupper(static_cast<unsigned char>(*ch)));
 
-		glyphs.push_back(DrawnGlyph{ queryDrawList, lower });
-		glyphs.push_back(DrawnGlyph{ queryDrawList, upper });
-	}
+		glyphs.push_back(DrawnGlyph{ *drawList, lower });
 
-	queryDrawList.PopClipRect();
-	queryDrawList.PopTextureID();
+		// Reuse the lowercase glyph for caseless characters, e.g. digits
+		glyphs.push_back(lower == upper ? glyphs.back() : DrawnGlyph{ *drawList, upper });
+	}
 
 	for (int matchStart = startIdxIdx; matchStart < endIdxIdx; matchStart++)
 	{
@@ -1034,10 +1035,9 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 
 				if (nextMatchEnd <= endIdxIdx
 					&& DoDrawnGlyphsMatch(
-						queryDrawList,
-						queryDrawList.IdxBuffer.Data + glyph.mIdxIdxStart,
 						*drawList,
-						&drawList->IdxBuffer[matchEnd],
+						glyph.mIdxIdxStart,
+						matchEnd,
 						glyphLength))
 				{
 					matchEnd = nextMatchEnd;
