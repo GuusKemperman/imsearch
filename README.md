@@ -72,9 +72,9 @@ More examples of ImSearch's features and usages can be found in `imsearch_demo.c
 
 ## Integration
 
-0) Set up an [ImGui](https://github.com/ocornut/imgui) environment if you don't already have one.
-1) Add `imsearch.h`, `imsearch_internal.h`, `imsearch.cpp`, and optionally `imsearch_demo.cpp` to your sources.
-2) Create and destroy an `ImSearchContext` wherever you do so for your `ImGuiContext`:
+1) Set up an [ImGui](https://github.com/ocornut/imgui) environment if you don't already have one.
+2) Add `imsearch.h`, `imsearch_internal.h`, `imsearch.cpp`, and optionally `imsearch_demo.cpp` to your sources.
+3) Create and destroy an `ImSearchContext` wherever you do so for your `ImGuiContext`:
 
 ```cpp
 ImGui::CreateContext();
