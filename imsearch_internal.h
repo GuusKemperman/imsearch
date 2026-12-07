@@ -4,19 +4,15 @@
 
 #ifndef IMGUI_DISABLE
 
-#include <cstddef>
 #include <cstdint>
 #include <cctype>
 
 #include <string>
 #include <vector>
-#include <memory>
-#include <string>
 #include <stack>
 #include <algorithm>
+#include <functional>
 #include <unordered_map>
-#include <type_traits>
-#include <numeric>
 #include <limits>
 
 namespace ImSearch
@@ -120,7 +116,6 @@ namespace ImSearch
 
 	struct Input
 	{
-		ImSearchFlags mFlags{};
 		std::vector<Searchable> mEntries{};
 		std::vector<float> mBonuses{};
 		std::string mUserQuery{};
@@ -136,7 +131,10 @@ namespace ImSearch
 	{
 		std::vector<IndexT> mDisplayOrder{};
 		static constexpr IndexT sDisplayEndFlag = static_cast<IndexT>(1) << static_cast<IndexT>(std::numeric_limits<IndexT>::digits - 1);
-	
+
+		static IndexT GetIndex(IndexT displayOrderEntry) { return displayOrderEntry & ~sDisplayEndFlag; }
+		static bool IsEnd(IndexT displayOrderEntry) { return (displayOrderEntry & sDisplayEndFlag) != 0; }
+
 		std::string mPreviewText{};
 	};
 
@@ -155,6 +153,7 @@ namespace ImSearch
 
 	struct LocalContext
 	{
+		ImSearchFlags mFlags{};
 		Input mInput{};
 
 		std::vector<DisplayCallbacks> mDisplayCallbacks{};

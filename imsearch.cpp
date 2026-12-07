@@ -7,7 +7,6 @@
 
 namespace ImSearch
 {
-	static bool IsResultUpToDate(const ImSearch::Result& oldResult, const ImSearch::Input& currentInput);
 	static void BringResultUpToDate(ImSearch::Result& result);
 
 	static void AssignInitialScores(const Input& input, ReusableBuffers& buffers);
@@ -15,7 +14,7 @@ namespace ImSearch
 	static void PropagateScoreToParents(const Input& input, ReusableBuffers& buffers);
 	
 	static void GenerateDisplayOrder(const Input& input, ReusableBuffers& buffers, Output& output);
-	static void AppendToDisplayOrder(const Input& input, ReusableBuffers& buffers, IndexT startInIndicesBuffer, IndexT endInIndicesBuffer, Output& output);
+	static void AppendToDisplayOrder(const Input& input, ReusableBuffers& buffers, float cutoffStrength, IndexT startInIndicesBuffer, IndexT endInIndicesBuffer, Output& output);
 	
 	static void FindStringToAppendOnAutoComplete(const Input& input, Output& output);
 
@@ -93,7 +92,7 @@ bool ImSearch::BeginSearch(ImSearchFlags flags)
 	context.mContextStack.emplace(localContext);
 
 	localContext.mHasSubmitted = false;
-	localContext.mInput.mFlags = flags;
+	localContext.mFlags = flags;
 
 	return true;
 }
@@ -141,14 +140,14 @@ void ImSearch::SearchBar(const char* hint)
 				}
 
 				const std::vector<std::string> splitQuery = SplitTokens(capturedQuery);
-				
+
 				if (splitQuery.empty())
 				{
 					return 0;
 				}
 
 				const StrView oldLastToken = splitQuery.back();
-				
+
 				// Find the start of the last token
 				IndexT startOfLastToken = static_cast<IndexT>(capturedQuery.size() - oldLastToken.size());
 				while (startOfLastToken > 0)
@@ -189,7 +188,7 @@ void ImSearch::SearchBar(const char* hint)
 	const ImRect iconRect{ iconTopLeft, handleBottomRight };
 
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
-	const ImU32 disabledTextCol = ImGui::GetColorU32(ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+	const ImU32 disabledTextCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
 
 	if (availRect.Contains(iconRect))
 	{
@@ -228,7 +227,7 @@ void ImSearch::Submit()
 	LocalContext& context = GetLocalContext();
 	Result& lastValidResult = context.mResult;
 
-	if (!IsResultUpToDate(lastValidResult, context.mInput))
+	if (!(lastValidResult.mInput == context.mInput))
 	{
 		lastValidResult.mInput = context.mInput;
 		BringResultUpToDate(lastValidResult);
@@ -283,14 +282,11 @@ bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable 
 
 	context.mInput.mEntries.emplace_back();
 	Searchable& searchable = context.mInput.mEntries.back();
-	searchable.mText = std::string{ name };
+	searchable.mText = name;
 
+	// Note that vTable could null here, e.g. for synonyms
 	context.mDisplayCallbacks.emplace_back();
-	if (functor != nullptr
-		&& vTable != nullptr)
-	{
-		context.mDisplayCallbacks.back().mOnDisplayStart = Callback{ functor, vTable };
-	}
+	context.mDisplayCallbacks.back().mOnDisplayStart = Callback{ functor, vTable };
 
 	const IndexT currentIndex = static_cast<IndexT>(context.mInput.mEntries.size() - static_cast<size_t>(1ull));
 
@@ -360,13 +356,7 @@ void ImSearch::Internal::PopSearchable(void* functor, VTable vTable)
 	}
 
 	const IndexT indexOfCurrentCategory = GetCurrentItem(context);
-
-	if (functor != nullptr
-		&& vTable != nullptr)
-	{
-		context.mDisplayCallbacks[indexOfCurrentCategory].mOnDisplayEnd = Callback{ functor, vTable };
-	}
-
+	context.mDisplayCallbacks[indexOfCurrentCategory].mOnDisplayEnd = Callback{ functor, vTable };
 	context.mPushStack.pop();
 }
 
@@ -470,11 +460,6 @@ void ImSearch::PopStyleColor(int count)
 // [SECTION] Definitions from static functions
 //-----------------------------------------------------------------------------
 
-bool ImSearch::IsResultUpToDate(const Result& oldResult, const Input& currentInput)
-{
-	return oldResult.mInput == currentInput;
-}
-
 void ImSearch::BringResultUpToDate(Result& result)
 {
 	AssignInitialScores(result.mInput, result.mBuffers);
@@ -486,7 +471,6 @@ void ImSearch::BringResultUpToDate(Result& result)
 
 void ImSearch::AssignInitialScores(const Input& input, ReusableBuffers& buffers)
 {
-	buffers.mScores.clear();
 	buffers.mScores.resize(input.mEntries.size());
 
 	const StrView query = input.mUserQuery;
@@ -557,7 +541,7 @@ void ImSearch::GenerateDisplayOrder(const Input& input, ReusableBuffers& buffers
 	output.mDisplayOrder.clear();
 	buffers.mTempIndices.clear();
 
-	float cutoffStrength = GetCutoffStrength();
+	const float cutoffStrength = GetCutoffStrength();
 
 	for (IndexT i = 0; i < static_cast<IndexT>(input.mEntries.size()); i++)
 	{
@@ -570,6 +554,7 @@ void ImSearch::GenerateDisplayOrder(const Input& input, ReusableBuffers& buffers
 
 	AppendToDisplayOrder(input,
 		buffers,
+		cutoffStrength,
 		0,
 		static_cast<IndexT>(buffers.mTempIndices.size()),
 		output);
@@ -577,12 +562,11 @@ void ImSearch::GenerateDisplayOrder(const Input& input, ReusableBuffers& buffers
 
 void ImSearch::AppendToDisplayOrder(const Input& input,
 	ReusableBuffers& buffers,
+	float cutoffStrength,
 	IndexT startInIndicesBuffer,
 	IndexT endInIndicesBuffer,
 	Output& output)
 {
-	float cutoffStrength = GetCutoffStrength();
-
 	std::stable_sort(buffers.mTempIndices.begin() + startInIndicesBuffer,
 		buffers.mTempIndices.begin() + endInIndicesBuffer,
 		[&](IndexT lhsIndex, IndexT rhsIndex) -> bool
@@ -616,6 +600,7 @@ void ImSearch::AppendToDisplayOrder(const Input& input,
 
 		AppendToDisplayOrder(input,
 			buffers,
+			cutoffStrength,
 			nextStartInIndicesBuffer,
 			nextEndInIndicesBuffer,
 			output);
@@ -637,20 +622,14 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 
 	const StrView tokenToComplete = tokensInQuery.back();
 
-	const std::vector<IndexT>& displayOrder = output.mDisplayOrder;
-
-	for (auto it = displayOrder.begin(); it != displayOrder.end(); ++it)
+	for (const IndexT indexAndFlag : output.mDisplayOrder)
 	{
-		const IndexT indexAndFlag = *it;
-		const IndexT index = indexAndFlag & ~Output::sDisplayEndFlag;
-		const IndexT isEnd = indexAndFlag & Output::sDisplayEndFlag;
-
-		if (isEnd)
+		if (Output::IsEnd(indexAndFlag))
 		{
 			continue;
 		}
 
-		const Searchable& searchable = input.mEntries[index];
+		const Searchable& searchable = input.mEntries[Output::GetIndex(indexAndFlag)];
 		const std::vector<std::string> tokens = SplitTokens(searchable.mText);
 
 		for (const StrView token : tokens)
@@ -672,7 +651,7 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 
 	const std::vector<IndexT>& displayOrder = result.mOutput.mDisplayOrder;
 
-	const bool hasHighlighting = (context.mInput.mFlags & ImSearchFlags_NoTextHighlighting) == 0;
+	const bool hasHighlighting = isUserSearching && (context.mFlags & ImSearchFlags_NoTextHighlighting) == 0;
 	if (hasHighlighting)
 	{
 		BeginHighlightZone(userQuery.c_str());
@@ -680,14 +659,12 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 
 	for (auto it = displayOrder.begin(); it != displayOrder.end(); ++it)
 	{
-		const IndexT indexAndFlag = *it;
-		const IndexT index = indexAndFlag & ~Output::sDisplayEndFlag;
-		const IndexT isEnd = indexAndFlag & Output::sDisplayEndFlag;
+		const IndexT index = Output::GetIndex(*it);
 
 		const Searchable& searchable = result.mInput.mEntries[index];
 		const DisplayCallbacks& callbacks = context.mDisplayCallbacks[index];
 
-		if (isEnd)
+		if (Output::IsEnd(*it))
 		{
 			if (callbacks.mOnDisplayEnd)
 			{
@@ -852,8 +829,7 @@ bool ImSearch::operator==(const Searchable& lhs, const Searchable& rhs)
 
 bool ImSearch::operator==(const Input& lhs, const Input& rhs)
 {
-	return lhs.mFlags == rhs.mFlags
-		&& lhs.mUserQuery == rhs.mUserQuery
+	return lhs.mUserQuery == rhs.mUserQuery
 		&& lhs.mEntries == rhs.mEntries
 		&& lhs.mBonuses == rhs.mBonuses;
 }
@@ -918,7 +894,7 @@ int ImSearch::GetNumItemsFilteredOut()
 
 	for (IndexT flagAndIndex : displayOrder)
 	{
-		numInDisplayOrder += (flagAndIndex & Output::sDisplayEndFlag) == 0;
+		numInDisplayOrder += !Output::IsEnd(flagAndIndex);
 	}
 	const int numSubmitted = static_cast<int>(context.mResult.mInput.mEntries.size());
 	IM_ASSERT(numInDisplayOrder <= numSubmitted);
@@ -946,8 +922,7 @@ void ImSearch::BeginHighlightZone(const char* textToHighlight)
 {
 	ImGuiStorage* storage = ImGui::GetStateStorage();	
 
-	std::string* str = new std::string(textToHighlight);
-	storage->SetVoidPtr(ImGui::GetID("TextToHighlight"), str);
+	storage->SetVoidPtr(ImGui::GetID("TextToHighlight"), ImStrdup(textToHighlight));
 
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	storage->SetInt(ImGui::GetID("StartIdxIdx"), drawList->IdxBuffer.size());
@@ -958,16 +933,16 @@ void ImSearch::EndHighlightZone()
 	ImGuiStorage* storage = ImGui::GetStateStorage();
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 
-	std::string* str = static_cast<std::string*>(storage->GetVoidPtr(ImGui::GetID("TextToHighlight")));
+	char* str = static_cast<char*>(storage->GetVoidPtr(ImGui::GetID("TextToHighlight")));
 	const int prevIdxEnd = storage->GetInt(ImGui::GetID("StartIdxIdx"));
 
-	HighlightSubstrings(str->c_str(),
-		str->c_str() + str->size(),
+	HighlightSubstrings(str,
+		str + strlen(str),
 		drawList,
 		prevIdxEnd,
 		drawList->IdxBuffer.size());
 
-	delete str;
+	IM_FREE(str);
 }
 
 void ImSearch::HighlightSubstrings(const char* substrStart, 
@@ -1058,28 +1033,19 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 			continue;
 		}
 
-		ImVec2 min{ INFINITY, INFINITY };
-		ImVec2 max{ -INFINITY, -INFINITY };
-		
+		ImRect bounds{ FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX };
+
 		for (int idxIdx = matchStart; idxIdx < matchEnd; idxIdx++)
 		{
 			ImDrawVert& vert = drawList->VtxBuffer[drawList->IdxBuffer[idxIdx]];
 			vert.col = textCol;
-
-			min.x = std::min(min.x, vert.pos.x);
-			min.y = std::min(min.y, vert.pos.y);
-
-			max.x = std::max(max.x, vert.pos.x);
-			max.y = std::max(max.y, vert.pos.y);
-		}		
+			bounds.Add(vert.pos);
+		}
 
 		const ImVec2 padding = ImGui::GetStyle().FramePadding;
-		min.x -= padding.x * .5f;
-		min.y -= padding.y * .5f;
-		max.x += padding.x * .5f;
-		max.y += padding.y * .5f;
+		bounds.Expand(ImVec2{ padding.x * .5f, padding.y * .5f });
 
-		drawList->AddRectFilled(min, max, textBgCol);
+		drawList->AddRectFilled(bounds.Min, bounds.Max, textBgCol);
 
 		const int count = matchEnd - matchStart;
 		drawList->PrimReserve(count, 0);
@@ -1105,14 +1071,14 @@ std::vector<std::string> ImSearch::SplitTokens(StrView s)
 
 		if (!current.empty())
 		{
-			tokens.push_back(current);
+			tokens.push_back(std::move(current));
 			current.clear();
 		}
 	}
 
 	if (!current.empty())
 	{
-		tokens.push_back(current);
+		tokens.push_back(std::move(current));
 	}
 	return tokens;
 }
@@ -1127,7 +1093,8 @@ std::string ImSearch::Join(const std::vector<std::string>& tokens)
 	std::string res = tokens[0];
 	for (size_t i = 1; i < tokens.size(); i++)
 	{
-		res += ' ' + tokens[i];
+		res += ' ';
+		res += tokens[i];
 	}
 	return res;
 }
@@ -1139,14 +1106,9 @@ ImSearch::StrView ImSearch::GetStringNeededToCompletePartial(StrView partial, St
 		return {};
 	}
 
-	const StrView tokenSubStr = { complete.mData, partial.size() };
-
-	for (IndexT i = 0; i < partial.size(); i++)
+	if (ImStrnicmp(complete.data(), partial.data(), partial.size()) != 0)
 	{
-		if (std::tolower(static_cast<unsigned char>(tokenSubStr[i])) != std::tolower(static_cast<unsigned char>(partial[i])))
-		{
-			return {};
-		}
+		return {};
 	}
 
 	return { complete.data() + partial.size(), complete.size() - partial.size() };
@@ -1221,14 +1183,9 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 	}
 
 	/* make the inner cycle (i.e. s2.mData) the longer one */
-	if (s1.mSize > s2.mSize) 
+	if (s1.mSize > s2.mSize)
 	{
-		IndexT nx = s1.mSize;
-		const char* sx = s1.mData;
-		s1.mSize = s2.mSize;
-		s2.mSize = nx;
-		s1.mData = s2.mData;
-		s2.mData = sx;
+		ImSwap(s1, s2);
 	}
 	/* check s1.mSize == 1 separately */
 	if (s1.mSize == 1) 
@@ -1276,9 +1233,8 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 			*(p++) = x;
 		}
 	}
-	
-	i = *end;
-	return i;
+
+	return *end;
 }
 
 float ImSearch::Ratio(StrView s1,
@@ -1336,18 +1292,30 @@ float ImSearch::WeightedRatio(StrView s1,
 
 	if (longerSize <= shorterSize + shorterSize / 2)
 	{
-		score = std::max(score,
-			Ratio(s1Tokenised, s2Tokenised, buffers) * 0.95f);
+		// skip calculating if it's not increasing the score anyways
+		if (score < 0.95f)
+		{
+			score = std::max(score,
+				Ratio(s1Tokenised, s2Tokenised, buffers) * 0.95f);
+		}
 	}
 	else
 	{
 		const float weight = longerSize > shorterSize * 8 ? 0.5f : .8f;
 
-		score = std::max(score,
-			PartialRatio(s1, s2, buffers) * weight);
+		// skip calculating if it's not increasing the score anyways
+		if (score < weight)
+		{
+			score = std::max(score,
+				PartialRatio(s1, s2, buffers) * weight);
+		}
 
-		score = std::max(score,
-			PartialRatio(s1Tokenised, s2Tokenised, buffers) * 0.95f * weight);
+		// skip calculating if it's not increasing the score anyways
+		if (score < 0.95f * weight)
+		{
+			score = std::max(score,
+				PartialRatio(s1Tokenised, s2Tokenised, buffers) * 0.95f * weight);
+		}
 	}
 
 	return score;
