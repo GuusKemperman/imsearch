@@ -373,7 +373,11 @@ void ImSearch::SetRelevancyBonus(float bonus)
 	LocalContext& context = GetLocalContext();
 	const IndexT indexOfCurrentCategory = GetCurrentItem(context);
 
-	context.mInput.mBonuses.resize(indexOfCurrentCategory + 1);
+	// Only grow; a parent can set its bonus after its children have set theirs
+	if (context.mInput.mBonuses.size() <= indexOfCurrentCategory)
+	{
+		context.mInput.mBonuses.resize(indexOfCurrentCategory + 1);
+	}
 	context.mInput.mBonuses[indexOfCurrentCategory] = bonus;
 }
 
