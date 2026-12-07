@@ -119,6 +119,7 @@ namespace ImSearch
 		std::vector<Searchable> mEntries{};
 		std::vector<float> mBonuses{};
 		std::string mUserQuery{};
+		float mCutoffStrength = sDefaultCutoffStrength;
 	};
 
 	struct ReusableBuffers

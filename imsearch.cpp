@@ -227,6 +227,8 @@ void ImSearch::Submit()
 	LocalContext& context = GetLocalContext();
 	Result& lastValidResult = context.mResult;
 
+	context.mInput.mCutoffStrength = GetCutoffStrength();
+
 	if (!(lastValidResult.mInput == context.mInput))
 	{
 		lastValidResult.mInput = context.mInput;
@@ -542,7 +544,7 @@ void ImSearch::GenerateDisplayOrder(const Input& input, ReusableBuffers& buffers
 	output.mDisplayOrder.clear();
 	buffers.mTempIndices.clear();
 
-	const float cutoffStrength = GetCutoffStrength();
+	const float cutoffStrength = input.mCutoffStrength;
 
 	for (IndexT i = 0; i < static_cast<IndexT>(input.mEntries.size()); i++)
 	{
@@ -832,7 +834,8 @@ bool ImSearch::operator==(const Input& lhs, const Input& rhs)
 {
 	return lhs.mUserQuery == rhs.mUserQuery
 		&& lhs.mEntries == rhs.mEntries
-		&& lhs.mBonuses == rhs.mBonuses;
+		&& lhs.mBonuses == rhs.mBonuses
+		&& std::equal_to<float>{}(lhs.mCutoffStrength, rhs.mCutoffStrength); // Avoids -Wfloat-equal warning
 }
 
 ImSearch::LocalContext& ImSearch::GetLocalContext()
