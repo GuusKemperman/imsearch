@@ -237,6 +237,7 @@ void ImSearch::Submit()
 
 	context.mHasSubmitted = true;
 	context.mInput.mEntries.clear();
+	context.mInput.mBonuses.clear();
 	context.mDisplayCallbacks.clear();
 	IM_ASSERT(context.mPushStackLevel == 0 && "There were more calls to PushSearchable than to PopSearchable");
 }
