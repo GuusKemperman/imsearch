@@ -231,8 +231,11 @@ void ImSearch::Submit()
 	context.input.cutoffStrength = GetCutoffStrength();
 
 	ImSearchScorerBase& scorer = GetScorer();
+
 	// Assumes the compiler put the vtable at the start of the struct
-	std::memcpy(&context.input.scorerVTable, &scorer, sizeof(void*));
+	// This should work even if RTTI is disabled
+	const void* scorerBytes = &scorer;
+	std::memcpy( &context.input.scorerVTable, scorerBytes, sizeof( void* ) );
 
 	context.input.scorerConfigHash = scorer.GetConfigurationHash();
 
