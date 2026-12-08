@@ -359,10 +359,26 @@ namespace ImSearch
 
 	namespace Internal
 	{
-		using VTable = bool(*)(int mode, void* ptr1, void* ptr2);
+		struct CallbackBase
+		{
+			virtual ~CallbackBase() = default;
 
-		IMSEARCH_API bool PushSearchable(const char* name, void* callback, VTable vTable);
-		IMSEARCH_API void PopSearchable(void* callback, VTable vTable);
+			virtual void GetSizeAndAlignment(int& size, int& align) const = 0;
+			virtual void MoveTo(void* newAddress) = 0;
+		};
+
+		struct PushCallback : CallbackBase
+		{
+			virtual bool Push(const char* name) = 0;
+		};
+
+		struct PopCallback : CallbackBase
+		{
+			virtual void Pop() = 0;
+		};
+
+		IMSEARCH_API bool PushSearchable(PushCallback* callback, const char* name);
+		IMSEARCH_API void PopSearchable(PopCallback* callback);
 
 		template<class T> struct remove_reference { typedef T type; };
 		template<class T> struct remove_reference<T&> { typedef T type; };
@@ -382,7 +398,7 @@ void ImSearch::SearchableItem(const char* name, T&& callback)
 	{
 		TNonRef userCallback;
 
-		bool operator()(const char* name) const
+		bool operator()(const char* name)
 		{
 			(void)userCallback(name);
 			return false;
@@ -399,85 +415,68 @@ template<typename T>
 bool ImSearch::PushSearchable(const char* name, T&& callback)
 {
 	using TNonRef = typename Internal::remove_cvref<T>::type;
-	TNonRef moveable{ static_cast<decltype(callback)>(callback) };
-	return Internal::PushSearchable(
-		name,
-		&moveable,
-		+[](int mode, void* ptr1, void* ptr2) -> bool
+
+	struct Wrapper final : Internal::PushCallback
+	{
+		Wrapper(T&& f) :
+			functor(static_cast<T&&>(f))
 		{
-			switch (mode)
-			{
-			case 0: // Invoke
-			{
-				TNonRef* func = static_cast<TNonRef*>(ptr1);
-				const char* nameArg = static_cast<const char*>(ptr2);
-				return (*func)(nameArg);
-			}
-			case 1: // Move-construct
-			{
-				TNonRef* src = static_cast<TNonRef*>(ptr1);
-				TNonRef* dst = static_cast<TNonRef*>(ptr2);
-				new(dst)TNonRef(static_cast<TNonRef&&>(*src));
-				return true;
-			}
-			case 2: // Destructor
-			{
-				TNonRef* src = static_cast<TNonRef*>(ptr1);
-				src->~TNonRef();
-				return true;
-			}
-			case 3: // Get size
-			{
-				int& ret = *static_cast<int*>(ptr1);
-				ret = sizeof(TNonRef);
-				return true;
-			}
-			default:
-				return false;
-			}
-		});
+		}
+
+		void GetSizeAndAlignment(int& size, int& align) const override
+		{
+			size = sizeof(Wrapper);
+			align = alignof(Wrapper);
+		}
+
+		void MoveTo(void* newAddress) override
+		{
+			new (newAddress) Wrapper(static_cast<Wrapper&&>(*this));
+		}
+
+		bool Push(const char* name) override
+		{
+			return functor(name);
+		}
+
+		TNonRef functor;
+	} moveableCallback(static_cast<T&&>(callback));
+
+	return Internal::PushSearchable(&moveableCallback, name);
 }
 
 template<typename T>
 void ImSearch::PopSearchable(T&& callback)
 {
 	using TNonRef = typename Internal::remove_cvref<T>::type;
-	TNonRef moveable{ static_cast<decltype(callback)>(callback) };
-	Internal::PopSearchable(
-		&moveable,
-		+[](int mode, void* ptr1, void* ptr2)
+
+	struct Wrapper final : Internal::PopCallback
+	{
+		Wrapper(T&& f) :
+			functor(static_cast<T&&>(f))
 		{
-			switch (mode)
-			{
-			case 0: // Invoke
-			{
-				TNonRef* func = static_cast<TNonRef*>(ptr1);
-				(*func)();
-				return true;
-			}
-			case 1: // Move-construct
-			{
-				TNonRef* src = static_cast<TNonRef*>(ptr1);
-				TNonRef* dst = static_cast<TNonRef*>(ptr2);
-				new(dst)TNonRef(static_cast<TNonRef&&>(*src));
-				return true;
-			}
-			case 2: // Destructor
-			{
-				TNonRef* src = static_cast<TNonRef*>(ptr1);
-				src->~TNonRef();
-				return true;
-			}
-			case 3: // Get size
-			{
-				int& ret = *static_cast<int*>(ptr1);
-				ret = sizeof(TNonRef);
-				return true;
-			}
-			default:
-				return false;
-			}
-		});
+		}
+
+		void GetSizeAndAlignment(int& size, int& align) const override
+		{
+			size = sizeof(Wrapper);
+			align = alignof(Wrapper);
+		}
+
+		void MoveTo(void* newAddress) override
+		{
+			new (newAddress) Wrapper(static_cast<Wrapper&&>(*this));
+		}
+
+		void Pop() override
+		{
+			(void)functor();
+		}
+
+		TNonRef functor;
+	} moveableCallback(static_cast<T&&>(callback));
+
+	Internal::PopSearchable(&moveableCallback);
 }
 
 #endif // #ifndef IMGUI_DISABLE

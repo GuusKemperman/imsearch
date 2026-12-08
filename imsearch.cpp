@@ -7,6 +7,7 @@
 
 #include <cstring>
 #include <iterator>
+#include <memory>
 
 namespace ImSearch
 {
@@ -23,7 +24,7 @@ namespace ImSearch
 
 	static bool IsTokenChar(char c);
 
-	static void DisplayToUser(const ImSearch::LocalContext& context, const ImSearch::Result& result);
+	static void DisplayToUser(ImSearch::LocalContext& context, const ImSearch::Result& result);
 
 	static bool DoDrawnGlyphsMatch(
 		const ImDrawList& drawList,
@@ -246,6 +247,7 @@ void ImSearch::Submit()
 	context.input.entries.clear();
 	context.input.bonuses.clear();
 	context.displayCallbacks.clear();
+	context.callbackStorage.Clear();
 	IM_ASSERT(context.pushStackLevel == 0 && "There were more calls to PushSearchable than to PopSearchable");
 }
 
@@ -264,7 +266,7 @@ void ImSearch::EndSearch()
 	context.contextStack.pop();
 }
 
-bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable vTable)
+bool ImSearch::Internal::PushSearchable(PushCallback* callback, const char* name)
 {
 	LocalContext& context = GetLocalContext();
 
@@ -273,10 +275,15 @@ bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable 
 
 	if (!CanCollectSubmissions())
 	{
+		if (callback == nullptr)
+		{
+			return false;
+		}
+
 		// Invoke the callback immediately if the user
 		// is not actively searching, for performance
 		// and memory reasons.
-		const bool pushResult = Callback::InvokeAsPushSearchable(vTable, functor, name);
+		const bool pushResult = callback->Push(name);
 
 		// We only expect a call to PopSearchable if the callback returned true.
 		// So we only increment the depth if the callback returned true.
@@ -293,9 +300,13 @@ bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable 
 	context.input.entries.emplace_back();
 	context.input.stringStorage.Emplace(StrView{ name });
 
-	// Note that vTable could null here, e.g. for synonyms
+	// Note that callback can be null here, e.g. for synonyms
 	context.displayCallbacks.emplace_back();
-	context.displayCallbacks.back().onDisplayStart = Callback{ functor, vTable };
+
+	if (callback != nullptr)
+	{
+		context.displayCallbacks.back().pushIndex = context.callbackStorage.Emplace(std::move(*callback));
+	}
 
 	if (!context.pushStack.empty())
 	{
@@ -329,7 +340,7 @@ bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable 
 
 void ImSearch::PopSearchable()
 {
-	Internal::PopSearchable(nullptr, nullptr);
+	Internal::PopSearchable(nullptr);
 }
 
 void ImSearch::PushCutoffStrength(float value)
@@ -346,7 +357,7 @@ void ImSearch::PopCutoffStrength()
 	context.cutoffStack.pop();
 }
 
-void ImSearch::Internal::PopSearchable(void* functor, VTable vTable)
+void ImSearch::Internal::PopSearchable(PopCallback* callback)
 {
 	LocalContext& context = GetLocalContext();
 
@@ -355,17 +366,21 @@ void ImSearch::Internal::PopSearchable(void* functor, VTable vTable)
 
 	if (!CanCollectSubmissions())
 	{
-		if (functor != nullptr
-			&& vTable != nullptr)
+		if (callback != nullptr)
 		{
-			Callback::InvokeAsPopSearchable(vTable, functor);
+			callback->Pop();
 		}
 
 		return;
 	}
 
 	const IndexT indexOfCurrentCategory = GetCurrentItem(context);
-	context.displayCallbacks[indexOfCurrentCategory].onDisplayEnd = Callback{ functor, vTable };
+
+	if (callback != nullptr)
+	{
+		context.displayCallbacks[indexOfCurrentCategory].popIndex = context.callbackStorage.Emplace(std::move(*callback));
+	}
+
 	context.pushStack.pop();
 }
 
@@ -403,7 +418,7 @@ void ImSearch::AddSynonym(const char* synonym)
 		return;
 	}
 
-	if (Internal::PushSearchable(synonym, nullptr, nullptr))
+	if (Internal::PushSearchable(nullptr, synonym))
 	{
 		PopSearchable();
 	}
@@ -682,7 +697,7 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 	}
 }
 
-void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
+void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 {
 	const std::string& userQuery = result.input.userQuery;
 	const bool isUserSearching = !userQuery.empty();
@@ -700,19 +715,19 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 	{
 		const IndexT index = Output::GetIndex(*it);
 
-		const StrView text = result.input.stringStorage[index];
 		const DisplayCallbacks& callbacks = context.displayCallbacks[index];
 
 		if (Output::IsEnd(*it))
 		{
-			if (callbacks.onDisplayEnd)
+			if (callbacks.popIndex != sNullIndex)
 			{
-				callbacks.onDisplayEnd();
+				Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.callbackStorage.GetCallback(callbacks.popIndex));
+				popper.Pop();
 			}
 			continue;
 		}
 
-		if (!callbacks.onDisplayStart)
+		if (callbacks.pushIndex == sNullIndex)
 		{
 			continue;
 		}
@@ -722,14 +737,17 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 			ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 		}
 
-		if (callbacks.onDisplayStart(text.data()))
+		Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.callbackStorage.GetCallback(callbacks.pushIndex));
+		const StrView text = result.input.stringStorage[index];
+
+		if (pusher.Push(text.data()))
 		{
 			continue;
 		}
 
 		// The user start function was called, but returned false.
 		// We need to avoid displaying this searchable's children,
-		// and make sure we call the corresponding onDisplayEnd
+		// and make sure we call the corresponding pop callback
 		it = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
 		IM_ASSERT(it != displayOrder.end());
 	}
@@ -769,83 +787,86 @@ bool ImSearch::DoDrawnGlyphsMatch(const ImDrawList& drawList,
 // [SECTION] Definitions from imsearch_internal.h
 //-----------------------------------------------------------------------------
 
-ImSearch::Callback::Callback(void* originalFunctor, ImSearch::Internal::VTable functorVTable) :
-	vTable(functorVTable)
+ImSearch::CallbackStorage::~CallbackStorage()
 {
-	if (vTable == nullptr)
+	Clear();
+
+	if (data != nullptr)
 	{
-		return;
+		ImGui::MemFree(data);
+	}
+}
+
+void ImSearch::CallbackStorage::Clear()
+{
+	for (IndexT i = 0; i < NumOfCallbacks(); i++)
+	{
+		Internal::CallbackBase& callback = GetCallback(i);
+		callback.~CallbackBase();
 	}
 
-	int size;
-	vTable(VTableModes::GetSize, &size, nullptr);
-	userFunctor = ImGui::MemAlloc(static_cast<size_t>(size));
-	IM_ASSERT(userFunctor != nullptr);
-	vTable(VTableModes::MoveConstruct, originalFunctor, userFunctor);
+	offsets.clear();
+	size = 0;
 }
 
-ImSearch::Callback::Callback(Callback&& other) noexcept :
-	vTable(other.vTable),
-	userFunctor(other.userFunctor)
+ImSearch::Internal::CallbackBase& ImSearch::CallbackStorage::GetCallback(IndexT index)
 {
-	other.vTable = nullptr;
-	other.userFunctor = nullptr;
+	size_t offset = offsets[index];
+	Internal::CallbackBase& callback = *reinterpret_cast<Internal::CallbackBase*>(static_cast<char*>(data) + offset);
+	return callback;
 }
 
-ImSearch::Callback& ImSearch::Callback::operator=(Callback&& other) noexcept
+ImSearch::IndexT ImSearch::CallbackStorage::NumOfCallbacks() const
 {
-	if (this == &other)
+	return static_cast<IndexT>(offsets.size());
+}
+
+ImSearch::IndexT ImSearch::CallbackStorage::Emplace(Internal::CallbackBase&& callback)
+{
+	int functorSize{};
+	int functorAlignment{};
+	callback.GetSizeAndAlignment(functorSize, functorAlignment);
+
+	void* functorDest = static_cast<char*>(data) + size;
+	size_t space = capacity - size;
+
+	if (data == nullptr
+		|| std::align(functorAlignment, functorSize, functorDest, space) == nullptr)
 	{
-		return *this;
+		size_t newCapacity = capacity == 0 ? functorSize * 16 : capacity * 2;
+		GrowCapacity(newCapacity);
+		return Emplace(std::move(callback));
 	}
 
-	ClearData();
-
-	vTable = other.vTable;
-	userFunctor = other.userFunctor;
-
-	other.vTable = nullptr;
-	other.userFunctor = nullptr;
-
-	return *this;
+	IndexT ret = NumOfCallbacks();
+	offsets.push_back(static_cast<char*>(functorDest) - static_cast<char*>(data));
+	size = capacity - space + functorSize;
+	std::move(callback).MoveTo(functorDest);
+	return ret;
 }
 
-ImSearch::Callback::~Callback()
+void ImSearch::CallbackStorage::GrowCapacity(size_t newCapacity)
 {
-	ClearData();
-}
+	void* newData = ImGui::MemAlloc(newCapacity);
+	IM_ASSERT(newData != nullptr);
 
-bool ImSearch::Callback::operator()(const char* name) const
-{
-	return InvokeAsPushSearchable(vTable, userFunctor, name);
-}
-
-void ImSearch::Callback::operator()() const
-{
-	InvokeAsPopSearchable(vTable, userFunctor);
-}
-
-bool ImSearch::Callback::InvokeAsPushSearchable(ImSearch::Internal::VTable functorVTable, void* functor, const char* name)
-{
-	return functorVTable(VTableModes::Invoke, functor, const_cast<char*>(name));
-}
-
-void ImSearch::Callback::InvokeAsPopSearchable(ImSearch::Internal::VTable functorVTable, void* functor)
-{
-	functorVTable(VTableModes::Invoke, functor, nullptr);
-}
-
-void ImSearch::Callback::ClearData()
-{
-	if (userFunctor == nullptr)
+	for (IndexT i = 0; i < NumOfCallbacks(); i++)
 	{
-		return;
+		Internal::CallbackBase& callbackToMove = GetCallback(i);
+		size_t offset = offsets[i];
+		void* callbackAddress = static_cast<char*>(newData) + offset;
+		callbackToMove.MoveTo(callbackAddress);
+		callbackToMove.~CallbackBase();
 	}
 
-	vTable(VTableModes::Destruct, userFunctor, nullptr);
+	if (data != nullptr)
+	{
+		ImGui::MemFree(data);
+	}
 
-	ImGui::MemFree(userFunctor);
-	userFunctor = nullptr;
+	data = newData;
+
+	capacity = newCapacity;
 }
 
 void ImSearch::StringStorage::Emplace(StrView data)
