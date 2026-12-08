@@ -64,6 +64,7 @@ void ImSearch::DestroyContext(ImSearchContext* ctx)
 
 	IM_ASSERT(ctx != nullptr);
 	IM_ASSERT(ctx->mCutoffStack.empty() && "There were more calls to PushCutoffStrength than to PopCutoffStrength");
+	IM_ASSERT( ctx->mScorersStack.empty() && "There were more calls to PushScorer than to PopScorer" );
 
 	if (sContext == ctx)
 	{
@@ -228,6 +229,12 @@ void ImSearch::Submit()
 	Result& lastValidResult = context.mResult;
 
 	context.mInput.mCutoffStrength = GetCutoffStrength();
+
+	ImSearchScorerBase& scorer = GetScorer();
+	// Assumes the compiler put the vtable at the start of the struct
+	std::memcpy( &context.mInput.mScorerVTable, &scorer, sizeof( void* ) );
+
+	context.mInput.mScorerConfigHash = scorer.GetConfigurationHash();
 
 	if (!(lastValidResult.mInput == context.mInput))
 	{
@@ -463,6 +470,23 @@ void ImSearch::PopStyleColor(int count)
 	}
 }
 
+void ImSearch::PushScorer( ImSearchScorerBase& scorer )
+{
+	ImSearchContext& context = GetImSearchContext();
+	context.mScorersStack.push( std::ref( scorer ) );
+}
+
+void ImSearch::PopScorer( int count )
+{
+	ImSearchContext& context = GetImSearchContext();
+	IM_ASSERT_USER_ERROR( count <= static_cast<int>(context.mScorersStack.size()), "You can't pop more scorers than have been pushed!" );
+	while (count > 0)
+	{
+		context.mScorersStack.pop();
+		count--;
+	}
+}
+
 //-----------------------------------------------------------------------------
 // [SECTION] Definitions from static functions
 //-----------------------------------------------------------------------------
@@ -476,23 +500,32 @@ void ImSearch::BringResultUpToDate(Result& result)
 	FindStringToAppendOnAutoComplete(result.mInput, result.mOutput);
 }
 
-void ImSearch::AssignInitialScores(const Input& input, ReusableBuffers& buffers)
+void ImSearch::AssignInitialScores( const Input& input, ReusableBuffers& buffers)
 {
 	buffers.mScores.resize(input.mEntries.size());
 
-	const StrView query = input.mUserQuery;
-	const std::string tokenSortedQuery = MakeTokenisedString(input.mUserQuery);
+	ImSearchContext& context = GetImSearchContext();
 
-	for (IndexT i = 0; i < static_cast<IndexT>(input.mEntries.size()); i++)
+	ImSearchScorerBase& scorer = context.mScorersStack.empty() ? context.mDefaultScorer : context.mScorersStack.top().get();
+
 	{
-		const Searchable& entry = input.mEntries[i];
+		ScoringBeginData beginData{};
+		beginData.userQuery = input.mUserQuery.c_str();
+		beginData.userQueryLen = input.mUserQuery.size();
 
-		float score = WeightedRatio(query,
-			tokenSortedQuery,
-			entry.mText,
-			GetMemoizedTokenisedString(entry.mText),
-			buffers);
+		scorer.Begin( beginData );
+	}
 
+	for( IndexT i = 0; i < static_cast< IndexT >( input.mEntries.size() ); i++ )
+	{
+		const Searchable& entry = input.mEntries[ i ];
+
+		ScoringData scoreData{};
+		scoreData.text = entry.mText.c_str();
+		scoreData.textLen = entry.mText.size();
+
+		float score = scorer.Score( scoreData );		
+			
 		if (i < static_cast<IndexT>(input.mBonuses.size()))
 		{
 			score += input.mBonuses[i];
@@ -500,6 +533,8 @@ void ImSearch::AssignInitialScores(const Input& input, ReusableBuffers& buffers)
 
 		buffers.mScores[i] = score;
 	}
+
+	scorer.End();
 }
 
 void ImSearch::PropagateScoreToChildren(const Input& input, ReusableBuffers& buffers)
@@ -836,10 +871,9 @@ bool ImSearch::operator==(const Searchable& lhs, const Searchable& rhs)
 
 bool ImSearch::operator==(const Input& lhs, const Input& rhs)
 {
-	return lhs.mUserQuery == rhs.mUserQuery
-		&& lhs.mEntries == rhs.mEntries
-		&& lhs.mBonuses == rhs.mBonuses
-		&& std::equal_to<float>{}(lhs.mCutoffStrength, rhs.mCutoffStrength); // Avoids -Wfloat-equal warning
+	return lhs.mUserQuery == rhs.mUserQuery && lhs.mEntries == rhs.mEntries && lhs.mBonuses == rhs.mBonuses
+		   && lhs.mScorerVTable == rhs.mScorerVTable && lhs.mScorerConfigHash == rhs.mScorerConfigHash 
+		   && std::equal_to< float >{}( lhs.mCutoffStrength, rhs.mCutoffStrength ); // Avoids -Wfloat-equal warning
 }
 
 ImSearch::LocalContext& ImSearch::GetLocalContext()
@@ -866,6 +900,12 @@ ImSearch::IndexT ImSearch::GetCurrentItem(ImSearch::LocalContext& context)
 bool ImSearch::CanCollectSubmissions()
 {
 	return *ImSearch::GetUserQuery() != '\0';
+}
+
+ImSearch::ImSearchScorerBase& ImSearch::GetScorer()
+{
+	ImSearchContext& context = GetImSearchContext();
+	return context.mScorersStack.empty() ? context.mDefaultScorer : context.mScorersStack.top().get();
 }
 
 float ImSearch::GetScore(size_t index)
@@ -1065,6 +1105,30 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 	}
 }
 
+void ImSearch::ImFuzzyScorer::Begin( const ScoringBeginData& beginData )
+{
+	userQuery = { beginData.userQuery, static_cast< IndexT >( beginData.userQueryLen ) };
+	tokenSortedUserQuery = MakeTokenisedString( userQuery );
+}
+
+float ImSearch::ImFuzzyScorer::Score( const ScoringData& scoringData )
+{
+	std::string text = { scoringData.text, static_cast< IndexT >( scoringData.textLen ) };
+	return WeightedRatio( userQuery, tokenSortedUserQuery, text, GetMemoizedTokenisedString( text ), levenshteinBuffers );
+}
+
+ImSearch::StrView ImSearch::ImFuzzyScorer::GetMemoizedTokenisedString( const std::string& original )
+{
+	auto it = cachedTokenizedStrings.find( original );
+
+	if( it == cachedTokenizedStrings.end() )
+	{
+		it = cachedTokenizedStrings.emplace( original, MakeTokenisedString( original ) ).first;
+	}
+
+	return it->second;
+}
+
 std::vector<std::string> ImSearch::SplitTokens(StrView s)
 {
 	std::vector<std::string> tokens{};
@@ -1136,27 +1200,11 @@ std::string ImSearch::MakeTokenisedString(StrView original)
 	return processedTarget;
 }
 
-ImSearch::StrView ImSearch::GetMemoizedTokenisedString(const std::string& original)
-{
-	ImSearch::ImSearchContext& context = GetImSearchContext();
-	auto& preprocessedStrings = context.mTokenisedStrings;
-
-	auto it = context.mTokenisedStrings.find(original);
-
-	if (it == preprocessedStrings.end())
-	{
-		it = preprocessedStrings.emplace(original, MakeTokenisedString(original)).first;
-	}
-
-	return it->second;
-}
-
 // This file has been altered to better fit ImSearch.
 // The original can be found here https://github.com/Tmplt/python-Levenshtein/blob/master/Levenshtein.c
 ImSearch::IndexT ImSearch::LevenshteinDistance(
 	StrView s1,
-	StrView s2,
-	ReusableBuffers& buffers)
+	StrView s2, LevenshteinBuffers& buffers )
 {
 	IndexT i;
 	IndexT* row;  /* we only need to keep one row of costs */
@@ -1204,8 +1252,8 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 	s2.mSize++;
 
 	/* initialize first row */
-	buffers.mTempIndices.resize(s2.mSize);
-	row = buffers.mTempIndices.data();
+	buffers.mRows.resize(s2.mSize);
+	row = buffers.mRows.data();
 	end = row + s2.mSize - 1;
 	for (i = 0; i < s2.mSize; i++)
 	{
@@ -1246,8 +1294,7 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 }
 
 float ImSearch::Ratio(StrView s1,
-	StrView s2,
-	ReusableBuffers& buffers)
+	StrView s2, LevenshteinBuffers& buffers )
 {
 	const IndexT distance = LevenshteinDistance(s1,
 		s2,
@@ -1257,8 +1304,7 @@ float ImSearch::Ratio(StrView s1,
 }
 
 float ImSearch::PartialRatio(StrView shorter,
-	StrView longer,
-	ReusableBuffers& buffers)
+	StrView longer, LevenshteinBuffers& buffers )
 {
 	if (shorter.size() == 0
 		|| longer.size() == 0)
@@ -1290,8 +1336,7 @@ float ImSearch::PartialRatio(StrView shorter,
 float ImSearch::WeightedRatio(StrView s1,
 	StrView s1Tokenised,
 	StrView s2,
-	StrView s2Tokenised,
-	ReusableBuffers& buffers)
+	StrView s2Tokenised, LevenshteinBuffers& buffers )
 {
 	float score = Ratio(s1, s2, buffers);
 

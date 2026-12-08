@@ -1,4 +1,5 @@
 #pragma once
+#include "imsearch.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -120,12 +121,19 @@ namespace ImSearch
 		std::vector<float> mBonuses{};
 		std::string mUserQuery{};
 		float mCutoffStrength = sDefaultCutoffStrength;
+		const void* mScorerVTable{};
+		size_t mScorerConfigHash{};
 	};
 
 	struct ReusableBuffers
 	{
 		std::vector<float> mScores{};
 		std::vector<IndexT> mTempIndices{};
+	};
+
+	struct LevenshteinBuffers
+	{
+		std::vector< IndexT > mRows{};
 	};
 
 	struct Output
@@ -171,13 +179,35 @@ namespace ImSearch
 		bool mHasSubmitted{};
 	};
 
+	struct ScoringBeginData;
+	struct ScoringData;
+
+	class ImFuzzyScorer final : public ImSearchScorerBase
+	{
+	public:
+		IMSEARCH_API void Begin( const ScoringBeginData& beginData ) override;
+		IMSEARCH_API float Score( const ScoringData& scoringData ) override;
+
+	private:
+		StrView GetMemoizedTokenisedString( const std::string& original );
+
+		std::unordered_map< std::string, std::string > cachedTokenizedStrings{};
+		LevenshteinBuffers levenshteinBuffers{};
+		std::string tokenSortedUserQuery{};
+		StrView userQuery{};
+	};
+
+	using DefaultScorer = ImFuzzyScorer;
+
 	struct ImSearchContext
 	{
 		std::unordered_map<ImGuiID, LocalContext> mContexts{};
 		std::stack<std::reference_wrapper<LocalContext>> mContextStack{};
-		std::unordered_map<std::string, std::string> mTokenisedStrings{};
 
 		std::stack<float> mCutoffStack{};
+
+		DefaultScorer mDefaultScorer{};
+		std::stack< std::reference_wrapper< ImSearchScorerBase > > mScorersStack{};
 
 		// Style and Colormaps
 		ImSearchStyle                 Style;
@@ -193,22 +223,25 @@ namespace ImSearch
 	//-----------------------------------------------------------------------------
 
 	// Some helper functions for generalising error-reporting.
-	LocalContext& GetLocalContext();
-	ImSearch::ImSearchContext& GetImSearchContext();
-	IndexT GetCurrentItem(LocalContext& context);
+	IMSEARCH_API LocalContext& GetLocalContext();
+	IMSEARCH_API ImSearch::ImSearchContext& GetImSearchContext();
+
+	IMSEARCH_API IndexT GetCurrentItem(LocalContext& context);
 	
 	// Is the context currently collecting submissions?
 	// ImSearch does not store anything the programm is submitting if the user
 	// is not actively searching, for performance and memory reasons.
-	bool CanCollectSubmissions();
+	IMSEARCH_API bool CanCollectSubmissions();
+
+	IMSEARCH_API ImSearch::ImSearchScorerBase& GetScorer();
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Testing
 	//-----------------------------------------------------------------------------
 
-	float GetScore(size_t index);
+	IMSEARCH_API float GetScore( size_t index );
 
-	size_t GetDisplayOrderEntry(size_t index);
+	IMSEARCH_API size_t GetDisplayOrderEntry( size_t index );
 	
 	//-----------------------------------------------------------------------------
 	// [SECTION] Future API candidates
@@ -230,35 +263,27 @@ namespace ImSearch
 	// [SECTION] Fuzzy Searching & String Functions
 	//-----------------------------------------------------------------------------
 
-	std::vector<std::string> SplitTokens(StrView s);
+	IMSEARCH_API std::vector< std::string > SplitTokens( StrView s );
 
-	std::string Join(const std::vector<std::string>& tokens);
+	IMSEARCH_API std::string Join( const std::vector< std::string >& tokens );
 
-	StrView GetStringNeededToCompletePartial(StrView partial, StrView complete);
+	IMSEARCH_API StrView GetStringNeededToCompletePartial( StrView partial, StrView complete );
 
-	std::string MakeTokenisedString(StrView original);
+	IMSEARCH_API std::string MakeTokenisedString( StrView original );
 
-	StrView GetMemoizedTokenisedString(const std::string& original);
+	IMSEARCH_API IndexT LevenshteinDistance( StrView s1, StrView s2, LevenshteinBuffers& buffers );
 
-	IndexT LevenshteinDistance(
-		StrView s1,
-		StrView s2,
-		ReusableBuffers& buffers);
+	IMSEARCH_API float Ratio( StrView s1, StrView s2, LevenshteinBuffers& buffers );
 
-	float Ratio(StrView s1,
-		StrView s2,
-		ReusableBuffers& buffers);
-
-	float PartialRatio(StrView s1,
-		StrView s2,
-		ReusableBuffers& buffers);
+	IMSEARCH_API float PartialRatio( StrView s1, StrView s2, LevenshteinBuffers& buffers );
 
 	// The function used internally to score strings
-	float WeightedRatio(StrView s1,
+	IMSEARCH_API float WeightedRatio(
+		StrView s1,
 		StrView s1Tokenised,
 		StrView s2,
 		StrView s2Tokenised,
-		ReusableBuffers& buffers);
+		LevenshteinBuffers& buffers );
 }
 
 #endif // #ifndef IMGUI_DISABLE

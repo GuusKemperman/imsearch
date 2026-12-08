@@ -4,7 +4,9 @@
 #include "imsearch_internal.h"
 #include "imgui.h"
 
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <string>
 #include <functional>
 
@@ -34,6 +36,29 @@ namespace
 	void ImSearchDemo_TreePop();
 
 	bool ImSearchDemo_CollapsingHeader(const char* name);
+
+	// A reusable scorer that adapts ImGui's ImGuiTextFilter,
+	// Entries either pass (1.0) or fail (0.0), so the results
+	// are not reordered by relevancy, only filtered.
+	class TextFilterScorer : public ImSearch::ImSearchScorerBase
+	{
+	public:
+		void Begin(const ImSearch::ScoringBeginData& beginData) override
+		{
+			const size_t len = std::min(beginData.userQueryLen, sizeof(mFilter.InputBuf) - 1);
+			memcpy(mFilter.InputBuf, beginData.userQuery, len);
+			mFilter.InputBuf[len] = '\0';
+			mFilter.Build();
+		}
+
+		float Score(const ImSearch::ScoringData& scoringData) override
+		{
+			return mFilter.PassFilter(scoringData.text, scoringData.text + scoringData.textLen) ? 1.0f : 0.0f;
+		}
+
+	private:
+		ImGuiTextFilter mFilter{};
+	};
 }
 
 #if defined(_MSVC_LANG)  // MS compiler has different __cplusplus value.
@@ -1019,6 +1044,54 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 			}
 
 			ImSearch::EndSearch();
+		}
+
+		ImGui::TreePop();
+	}
+
+	if (ImGui::TreeNode("Custom scorer"))
+	{
+		HelpMarker("The default fuzzy scorer can be replaced with your own using PushScorer/PopScorer.\n\n"
+			"This example adapts ImGui's ImGuiTextFilter: \"inc,-exc\" syntax, case-insensitive substring matching. "
+			"Try \"node\", \"im,-imgui\" or \"-imgui\".\n\n"
+			"The scorer is used when the results are scored, which happens in EndSearch, "
+			"so only pop it after calling EndSearch.\n\n"
+			"Switch between the scorers to see how they rank the same query differently.");
+
+		static int selectedScorer = 0;
+		ImGui::RadioButton("Fuzzy (default)", &selectedScorer, 0);
+		ImGui::SameLine();
+		ImGui::RadioButton("ImGuiTextFilter", &selectedScorer, 1);
+
+		// Don't read selectedScorer again for the pop: something
+		// inside the search could change it in between.
+		const bool useTextFilter = selectedScorer == 1;
+
+		static TextFilterScorer textFilterScorer{};
+		if (useTextFilter)
+		{
+			ImSearch::PushScorer(textFilterScorer);
+		}
+
+		if (ImSearch::BeginSearch())
+		{
+			ImSearch::SearchBar();
+
+			for (const char* extension : imguiExtensions)
+			{
+				ImSearch::SearchableItem(extension,
+					[](const char* name)
+					{
+						ImGui::Selectable(name);
+					});
+			}
+
+			ImSearch::EndSearch();
+		}
+
+		if (useTextFilter)
+		{
+			ImSearch::PopScorer();
 		}
 
 		ImGui::TreePop();

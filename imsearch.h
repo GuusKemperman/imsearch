@@ -264,6 +264,85 @@ namespace ImSearch
 	IMSEARCH_API void PopStyleColor(int count = 1);
 
 	//-----------------------------------------------------------------------------
+	// [SECTION] Scorers
+	//-----------------------------------------------------------------------------
+
+	// A scorer decides how relevant each searchable is to the user's query.
+	// By default, ImSearch uses its own fuzzy scorer. You can replace it with
+	// your own by deriving from ImSearchScorerBase and using PushScorer/PopScorer.
+
+	struct ScoringBeginData
+	{
+		// String is guaranteed to stay alive until ImSearchScorerBase::End is called
+		// Not guaranteed to be null-terminated, use userQueryLen.
+		const char* userQuery{};
+		size_t userQueryLen{};
+	};
+
+	struct ScoringData
+	{
+		// The text of the searchable or synonym being scored. 
+		// Not guaranteed to be null-terminated, use textLen.
+		const char* text{};
+		size_t textLen{};
+	};
+
+	// Base class for custom scorers, can see PushScorer and PopScorer.
+	class ImSearchScorerBase
+	{
+	public:
+		virtual ~ImSearchScorerBase() = default;
+
+		// Called before any calls to Score. Use this to preprocess the user's
+		// query, so you don't have to do so for every searchable.
+		virtual void Begin( const ScoringBeginData& beginData )
+		{
+			( void )beginData;
+		}
+
+		// Called once for every searchable and synonym, only when results need updating.
+		// Expected to return a value between 0.0 and 1.0f (inclusive).
+		virtual float Score( const ScoringData& scoringData ) = 0;
+
+		// Called after the last call to Score.
+		virtual void End()
+		{
+		}
+
+		// Returns a hash of any settings that affect the scores this scorer returns.
+		// ImSearch rescores all searchables when this value changes, so include
+		// everything that changes Score's output for the same query and text.
+		// The default of 0 is fine for scorers that have no settings.
+		virtual size_t GetConfigurationHash()
+		{
+			return 0;
+		}
+	};
+
+	// Replaces the default scorer until the matching call to PopScorer.
+	// The scorer is used when the results are scored, which happens in Submit,
+	// or in EndSearch if you did not call Submit yourself. Only pop it after that:
+	//
+	//	static MyScorer myScorer{};
+	//	ImSearch::PushScorer(myScorer);
+	//
+	//	if (ImSearch::BeginSearch())
+	//	{
+	//		...
+	//
+	//		ImSearch::EndSearch();
+	//	}
+	//
+	//	ImSearch::PopScorer();
+	//
+	// ImSearch only stores a reference to your scorer, so make sure it is
+	// still alive until it is popped. See imsearch_demo.cpp for an example scorer.
+	IMSEARCH_API void PushScorer( ImSearchScorerBase& scorer );
+
+	// Undo PushScorer. Undo multiple pushes at once by increasing count.
+	IMSEARCH_API void PopScorer( int count = 1 );
+
+	//-----------------------------------------------------------------------------
 	// [SECTION] Demo
 	//-----------------------------------------------------------------------------
 
