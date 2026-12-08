@@ -1,4 +1,5 @@
 #pragma once
+#include "imsearch.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 
@@ -35,22 +36,22 @@ namespace ImSearch
 	struct StrView
 	{
 		StrView() = default;
-		StrView(const std::string& str) :
-			mData(str.data()),
-			mSize(static_cast<IndexT>(str.size())) {}
+		StrView(const std::string& string) :
+			str(string.data()),
+			len(static_cast<IndexT>(string.size())) {}
 		StrView(const char* data, IndexT size) :
-			mData(data),
-			mSize(size) {}
+			str(data),
+			len(size) {}
 
-		const char* begin() const { return mData; }
-		const char* end() const { return mData + mSize; }
-		const char* data() const { return mData; }
-		IndexT size() const { return mSize; }
+		const char* begin() const { return str; }
+		const char* end() const { return str + len; }
+		const char* data() const { return str; }
+		IndexT size() const { return len; }
 
-		const char& operator[](IndexT i) const { IM_ASSERT(i < mSize); return mData[i]; }
+		const char& operator[](IndexT i) const { IM_ASSERT(i < len); return str[i]; }
 
-		const char* mData{};
-		IndexT mSize{};
+		const char* str{};
+		IndexT len{};
 	};
 
 	// Here is why we are using VTables instead of just std::function:
@@ -69,7 +70,7 @@ namespace ImSearch
 	{
 		Callback() = default;
 
-		Callback(void* originalFunctor, ImSearch::Internal::VTable vTable);
+		Callback(void* originalFunctor, ImSearch::Internal::VTable functorVTable);
 
 		Callback(const Callback&) = delete;
 		Callback(Callback&& other) noexcept;
@@ -79,7 +80,7 @@ namespace ImSearch
 
 		~Callback();
 
-		operator bool() const { return mUserFunctor != nullptr; }
+		operator bool() const { return userFunctor != nullptr; }
 
 		// PushSearchable
 		bool operator()(const char* name) const;
@@ -87,8 +88,8 @@ namespace ImSearch
 		// PopSearchable
 		void operator()() const;
 
-		static bool InvokeAsPushSearchable(ImSearch::Internal::VTable vTable, void* userFunctor, const char* name);
-		static void InvokeAsPopSearchable(ImSearch::Internal::VTable vTable, void* userFunctor);
+		static bool InvokeAsPushSearchable(ImSearch::Internal::VTable functorVTable, void* functor, const char* name);
+		static void InvokeAsPopSearchable(ImSearch::Internal::VTable functorVTable, void* functor);
 
 		void ClearData();
 
@@ -100,88 +101,117 @@ namespace ImSearch
 			GetSize = 3
 		};
 
-		Internal::VTable mVTable{};
-		void* mUserFunctor{};
+		Internal::VTable vTable{};
+		void* userFunctor{};
 	};
 
 	struct Searchable
 	{
-		std::string mText{};
+		std::string text{};
 
-		IndexT mIndexOfFirstChild = sNullIndex;
-		IndexT mIndexOfLastChild = sNullIndex;
-		IndexT mIndexOfParent = sNullIndex;
-		IndexT mIndexOfNextSibling = sNullIndex;
+		IndexT indexOfFirstChild = sNullIndex;
+		IndexT indexOfLastChild = sNullIndex;
+		IndexT indexOfParent = sNullIndex;
+		IndexT indexOfNextSibling = sNullIndex;
 	};
 
 	struct Input
 	{
-		std::vector<Searchable> mEntries{};
-		std::vector<float> mBonuses{};
-		std::string mUserQuery{};
-		float mCutoffStrength = sDefaultCutoffStrength;
+		std::vector<Searchable> entries{};
+		std::vector<float> bonuses{};
+		std::string userQuery{};
+		float cutoffStrength = sDefaultCutoffStrength;
+		const void* scorerVTable{};
+		size_t scorerConfigHash{};
 	};
 
 	struct ReusableBuffers
 	{
-		std::vector<float> mScores{};
-		std::vector<IndexT> mTempIndices{};
+		std::vector<float> scores{};
+		std::vector<IndexT> tempIndices{};
+	};
+
+	struct LevenshteinBuffers
+	{
+		std::vector<IndexT> rows{};
 	};
 
 	struct Output
 	{
-		std::vector<IndexT> mDisplayOrder{};
+		std::vector<IndexT> displayOrder{};
 		static constexpr IndexT sDisplayEndFlag = static_cast<IndexT>(1) << static_cast<IndexT>(std::numeric_limits<IndexT>::digits - 1);
 
 		static IndexT GetIndex(IndexT displayOrderEntry) { return displayOrderEntry & ~sDisplayEndFlag; }
 		static bool IsEnd(IndexT displayOrderEntry) { return (displayOrderEntry & sDisplayEndFlag) != 0; }
 
-		std::string mPreviewText{};
+		std::string previewText{};
 	};
 
 	struct Result
 	{
-		Input mInput{};
-		ReusableBuffers mBuffers{};
-		Output mOutput{};
+		Input input{};
+		ReusableBuffers buffers{};
+		Output output{};
 	};
 
 	struct DisplayCallbacks
 	{
-		Callback mOnDisplayStart{};
-		Callback mOnDisplayEnd{};
+		Callback onDisplayStart{};
+		Callback onDisplayEnd{};
 	};
 
 	struct LocalContext
 	{
-		ImSearchFlags mFlags{};
-		Input mInput{};
+		ImSearchFlags flags{};
+		Input input{};
 
-		std::vector<DisplayCallbacks> mDisplayCallbacks{};
-		std::stack<IndexT> mPushStack{};
+		std::vector<DisplayCallbacks> displayCallbacks{};
+		std::stack<IndexT> pushStack{};
 
 		// Used for debugging. We don't need
 		// to keep track of the actual stack
 		// when the user is not actively searching,
 		// so we only track the size to detect
 		// push/pop underflows and overflows.
-		int mPushStackLevel{};
+		int pushStackLevel{};
 
-		Result mResult{};
-		bool mHasSubmitted{};
+		Result result{};
+		bool hasSubmitted{};
 	};
+
+	struct ScoringBeginData;
+	struct ScoringData;
+
+	class ImFuzzyScorer final : public ImSearchScorerBase
+	{
+	public:
+		IMSEARCH_API void Begin(const ScoringBeginData& beginData) override;
+		IMSEARCH_API float Score(const ScoringData& scoringData) override;
+
+	private:
+		StrView GetMemoizedTokenisedString(const std::string& original);
+
+		std::unordered_map<std::string, std::string> cachedTokenizedStrings{};
+		LevenshteinBuffers levenshteinBuffers{};
+		std::string tokenSortedUserQuery{};
+		StrView userQuery{};
+	};
+
+	using DefaultScorer = ImFuzzyScorer;
 
 	struct ImSearchContext
 	{
-		std::unordered_map<ImGuiID, LocalContext> mContexts{};
-		std::stack<std::reference_wrapper<LocalContext>> mContextStack{};
-		std::unordered_map<std::string, std::string> mTokenisedStrings{};
+		std::unordered_map<ImGuiID, LocalContext> contexts{};
+		std::stack<std::reference_wrapper<LocalContext>> contextStack{};
 
-		std::stack<float> mCutoffStack{};
+		std::stack<float> cutoffStack{};
+
+		DefaultScorer defaultScorer{};
+		std::stack<std::reference_wrapper<ImSearchScorerBase>> scorersStack{};
 
 		// Style and Colormaps
-		ImSearchStyle                 Style;
-		ImVector<ImGuiColorMod>     ColorModifiers;
+		ImSearchStyle style{};
+		ImVector<ImGuiColorMod> colorModifiers{};
 	};
 
 	bool operator==(const StrView& lhs, const StrView& rhs);
@@ -193,23 +223,26 @@ namespace ImSearch
 	//-----------------------------------------------------------------------------
 
 	// Some helper functions for generalising error-reporting.
-	LocalContext& GetLocalContext();
-	ImSearch::ImSearchContext& GetImSearchContext();
-	IndexT GetCurrentItem(LocalContext& context);
-	
+	IMSEARCH_API LocalContext& GetLocalContext();
+	IMSEARCH_API ImSearch::ImSearchContext& GetImSearchContext();
+
+	IMSEARCH_API IndexT GetCurrentItem(LocalContext& context);
+
 	// Is the context currently collecting submissions?
 	// ImSearch does not store anything the programm is submitting if the user
 	// is not actively searching, for performance and memory reasons.
-	bool CanCollectSubmissions();
+	IMSEARCH_API bool CanCollectSubmissions();
+
+	IMSEARCH_API ImSearch::ImSearchScorerBase& GetScorer();
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Testing
 	//-----------------------------------------------------------------------------
 
-	float GetScore(size_t index);
+	IMSEARCH_API float GetScore(size_t index);
 
-	size_t GetDisplayOrderEntry(size_t index);
-	
+	IMSEARCH_API size_t GetDisplayOrderEntry(size_t index);
+
 	//-----------------------------------------------------------------------------
 	// [SECTION] Future API candidates
 	//-----------------------------------------------------------------------------
@@ -230,35 +263,26 @@ namespace ImSearch
 	// [SECTION] Fuzzy Searching & String Functions
 	//-----------------------------------------------------------------------------
 
-	std::vector<std::string> SplitTokens(StrView s);
+	IMSEARCH_API std::vector<std::string> SplitTokens(StrView s);
 
-	std::string Join(const std::vector<std::string>& tokens);
+	IMSEARCH_API std::string Join(const std::vector<std::string>& tokens);
 
-	StrView GetStringNeededToCompletePartial(StrView partial, StrView complete);
+	IMSEARCH_API StrView GetStringNeededToCompletePartial(StrView partial, StrView complete);
 
-	std::string MakeTokenisedString(StrView original);
+	IMSEARCH_API std::string MakeTokenisedString(StrView original);
 
-	StrView GetMemoizedTokenisedString(const std::string& original);
+	IMSEARCH_API IndexT LevenshteinDistance(StrView s1, StrView s2, LevenshteinBuffers& buffers);
 
-	IndexT LevenshteinDistance(
-		StrView s1,
-		StrView s2,
-		ReusableBuffers& buffers);
+	IMSEARCH_API float Ratio(StrView s1, StrView s2, LevenshteinBuffers& buffers);
 
-	float Ratio(StrView s1,
-		StrView s2,
-		ReusableBuffers& buffers);
-
-	float PartialRatio(StrView s1,
-		StrView s2,
-		ReusableBuffers& buffers);
+	IMSEARCH_API float PartialRatio(StrView s1, StrView s2, LevenshteinBuffers& buffers);
 
 	// The function used internally to score strings
-	float WeightedRatio(StrView s1,
+	IMSEARCH_API float WeightedRatio(StrView s1,
 		StrView s1Tokenised,
 		StrView s2,
 		StrView s2Tokenised,
-		ReusableBuffers& buffers);
+		LevenshteinBuffers& buffers);
 }
 
 #endif // #ifndef IMGUI_DISABLE

@@ -4,7 +4,9 @@
 #include "imsearch_internal.h"
 #include "imgui.h"
 
+#include <algorithm>
 #include <array>
+#include <cstring>
 #include <string>
 #include <functional>
 
@@ -16,10 +18,10 @@ namespace
 
 	struct Person
 	{
-		const char* mFirstName;
-		const char* mLastName;
-		const char* mCountry;
-		const char* mHobby;
+		const char* firstName;
+		const char* lastName;
+		const char* country;
+		const char* hobby;
 	};
 
 	std::array<Person, 25> people{ {{"John", "Doe", "USA", "Photography"},{"Jane", "Smith", "Canada", "Painting"},{"Carlos", "Garcia", "Spain", "Cooking"},{"Li", "Wei", "China", "Chess"},{"Anna", "Muller", "Germany", "Hiking"},{"Yuki", "Tanaka", "Japan", "Origami"},{"Marco", "Rossi", "Italy", "Soccer"},{"Olga", "Ivanova", "Russia", "Reading"},{"Pierre", "Dubois", "France", "Wine Tasting"},{"Maria", "Silva", "Brazil", "Dancing"},{"Ahmed", "Khan", "Egypt", "Swimming"},{"Emma", "Johnson", "Australia", "Surfing"},{"Lars", "Andersen", "Denmark", "Lego Building"},{"Sofia", "Papadopoulos", "Greece", "Philosophy"},{"James", "Wilson", "UK", "Gardening"},{"Isabella", "Lopez", "Mexico", "Guitar"},{"David", "Kim", "South Korea", "Taekwondo"},{"Fatima", "Ali", "Pakistan", "Calligraphy"},{"Michael", "Brown", "New Zealand", "Rugby"},{"Amina", "Juma", "Kenya", "Running"},{"Elena", "Vasile", "Romania", "Poetry"},{"George", "Peterson", "Sweden", "Skiing"},{"Chloe", "Martin", "Belgium", "Comics"},{"Raj", "Patel", "India", "Yoga"},{"Lily", "Chen", "Singapore", "Food Blogging"}} };
@@ -34,6 +36,29 @@ namespace
 	void ImSearchDemo_TreePop();
 
 	bool ImSearchDemo_CollapsingHeader(const char* name);
+
+	// A reusable scorer that adapts ImGui's ImGuiTextFilter,
+	// Entries either pass (1.0) or fail (0.0), so the results
+	// are not reordered by relevancy, only filtered.
+	class TextFilterScorer : public ImSearch::ImSearchScorerBase
+	{
+	public:
+		void Begin(const ImSearch::ScoringBeginData& beginData) override
+		{
+			const size_t len = std::min(beginData.userQueryLen, sizeof(filter.InputBuf) - 1);
+			memcpy(filter.InputBuf, beginData.userQuery, len);
+			filter.InputBuf[len] = '\0';
+			filter.Build();
+		}
+
+		float Score(const ImSearch::ScoringData& scoringData) override
+		{
+			return filter.PassFilter(scoringData.text, scoringData.text + scoringData.textLen) ? 1.0f : 0.0f;
+		}
+
+	private:
+		ImGuiTextFilter filter{};
+	};
 }
 
 #if defined(_MSVC_LANG)  // MS compiler has different __cplusplus value.
@@ -194,7 +219,7 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 
 
 
-#ifdef HAS_CPP14 // C++11 didnt support lambda captures by value. 
+#ifdef HAS_CPP14 // C++11 didnt support lambda captures by value.
 			if (ImSearchDemo_CollapsingHeader("Lambdas and captures"))
 			{
 				const std::string tooltip = GetRandomString(seed, randStr);
@@ -299,12 +324,12 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 		if (ImSearch::BeginSearch(ImSearchFlags_NoTextHighlighting))
 		{
 			ImSearch::SearchBar();
-			
+
 			ImSearch::BeginHighlightZone(ImSearch::GetUserQuery());
 
 			static ImGuiTableFlags flags =
 				ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortMulti
-				| ImGuiTableFlags_RowBg  | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersV | ImGuiTableFlags_NoBordersInBody;
+				| ImGuiTableFlags_RowBg |ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersV | ImGuiTableFlags_NoBordersInBody;
 
 			if (ImGui::BeginTable("My beautiful table!", 4, flags))
 			{
@@ -316,29 +341,29 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 				ImGui::TableSetupColumn("Hobby", ImGuiTableColumnFlags_DefaultSort, 0.0f, Person_Hobby);
 				ImGui::TableHeadersRow();
 
-				if (ImGuiTableSortSpecs* sort_specs = ImGui::TableGetSortSpecs())
+				if (ImGuiTableSortSpecs* sortSpecs = ImGui::TableGetSortSpecs())
 				{
-					if (sort_specs->SpecsDirty)
+					if (sortSpecs->SpecsDirty)
 					{
-						std::sort(people.begin(), people.end(), 
+						std::sort(people.begin(), people.end(),
 							[&](Person& lhs, Person& rhs)
 							{
-								switch (sort_specs->Specs->ColumnUserID)
+								switch (sortSpecs->Specs->ColumnUserID)
 								{
-								case Person_FirstName: return strcmp(lhs.mFirstName, rhs.mFirstName) > 0;
-								case Person_LastName: return strcmp(lhs.mLastName, rhs.mLastName) > 0;
-								case Person_Country: return strcmp(lhs.mCountry, rhs.mCountry) > 0;
-								case Person_Hobby: return strcmp(lhs.mHobby, rhs.mHobby) > 0;
+								case Person_FirstName: return strcmp(lhs.firstName, rhs.firstName) > 0;
+								case Person_LastName: return strcmp(lhs.lastName, rhs.lastName) > 0;
+								case Person_Country: return strcmp(lhs.country, rhs.country) > 0;
+								case Person_Hobby: return strcmp(lhs.hobby, rhs.hobby) > 0;
 								default: return false;
 								}
 							});
 
-						if (sort_specs->Specs->SortDirection == ImGuiSortDirection_Descending)
+						if (sortSpecs->Specs->SortDirection == ImGuiSortDirection_Descending)
 						{
 							std::reverse(people.begin(), people.end());
 						}
 
-						sort_specs->SpecsDirty = false;
+						sortSpecs->SpecsDirty = false;
 					}
 				}
 
@@ -349,26 +374,26 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 						[&](const char*)
 						{
 							ImGui::TableNextRow();
-							
-							ImGui::TableNextColumn();
-							ImGui::TextUnformatted(person.mFirstName);
 
 							ImGui::TableNextColumn();
-							ImGui::TextUnformatted(person.mLastName);
+							ImGui::TextUnformatted(person.firstName);
 
 							ImGui::TableNextColumn();
-							ImGui::TextUnformatted(person.mCountry);
+							ImGui::TextUnformatted(person.lastName);
 
 							ImGui::TableNextColumn();
-							ImGui::TextUnformatted(person.mHobby);
+							ImGui::TextUnformatted(person.country);
+
+							ImGui::TableNextColumn();
+							ImGui::TextUnformatted(person.hobby);
 
 							return true;
 						}))
 					{
-						ImSearch::AddSynonym(person.mFirstName);
-						ImSearch::AddSynonym(person.mLastName);
-						ImSearch::AddSynonym(person.mCountry);
-						ImSearch::AddSynonym(person.mHobby);
+						ImSearch::AddSynonym(person.firstName);
+						ImSearch::AddSynonym(person.lastName);
+						ImSearch::AddSynonym(person.country);
+						ImSearch::AddSynonym(person.hobby);
 						ImSearch::PopSearchable();
 					}
 				}
@@ -1019,6 +1044,54 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 			}
 
 			ImSearch::EndSearch();
+		}
+
+		ImGui::TreePop();
+	}
+
+	if (ImGui::TreeNode("Custom scorer"))
+	{
+		HelpMarker("The default fuzzy scorer can be replaced with your own using PushScorer/PopScorer.\n\n"
+			"This example adapts ImGui's ImGuiTextFilter: \"inc,-exc\" syntax, case-insensitive substring matching. "
+			"Try \"node\", \"im,-imgui\" or \"-imgui\".\n\n"
+			"The scorer is used when the results are scored, which happens in EndSearch, "
+			"so only pop it after calling EndSearch.\n\n"
+			"Switch between the scorers to see how they rank the same query differently.");
+
+		static int selectedScorer = 0;
+		ImGui::RadioButton("Fuzzy (default)", &selectedScorer, 0);
+		ImGui::SameLine();
+		ImGui::RadioButton("ImGuiTextFilter", &selectedScorer, 1);
+
+		// Don't read selectedScorer again for the pop: something
+		// inside the search could change it in between.
+		const bool useTextFilter = selectedScorer == 1;
+
+		static TextFilterScorer textFilterScorer{};
+		if (useTextFilter)
+		{
+			ImSearch::PushScorer(textFilterScorer);
+		}
+
+		if (ImSearch::BeginSearch())
+		{
+			ImSearch::SearchBar();
+
+			for (const char* extension : imguiExtensions)
+			{
+				ImSearch::SearchableItem(extension,
+					[](const char* name)
+					{
+						ImGui::Selectable(name);
+					});
+			}
+
+			ImSearch::EndSearch();
+		}
+
+		if (useTextFilter)
+		{
+			ImSearch::PopScorer();
 		}
 
 		ImGui::TreePop();
