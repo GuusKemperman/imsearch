@@ -300,7 +300,9 @@ namespace ImSearch
 	// [SECTION] Fuzzy Searching & String Functions
 	//-----------------------------------------------------------------------------
 
-	IMSEARCH_API std::vector<std::string> SplitTokens(StrView s);
+	IMSEARCH_API StrView GetLastToken(StrView s);
+
+	IMSEARCH_API StrView GetNextToken(StrView s, IndexT& offset);
 
 	IMSEARCH_API StrView GetStringNeededToCompletePartial(StrView partial, StrView complete);
 

@@ -6,6 +6,7 @@
 #include "imgui_internal.h"
 
 #include <cstring>
+#include <iterator>
 
 namespace ImSearch
 {
@@ -19,6 +20,8 @@ namespace ImSearch
 	static void AppendToDisplayOrder(const Input& input, ReusableBuffers& buffers, float cutoffStrength, IndexT startInIndicesBuffer, IndexT endInIndicesBuffer, Output& output);
 
 	static void FindStringToAppendOnAutoComplete(const Input& input, Output& output);
+
+	static bool IsTokenChar(char c);
 
 	static void DisplayToUser(const ImSearch::LocalContext& context, const ImSearch::Result& result);
 
@@ -142,25 +145,14 @@ void ImSearch::SearchBar(const char* hint)
 					return 0;
 				}
 
-				const std::vector<std::string> splitQuery = SplitTokens(capturedQuery);
+				const StrView oldLastToken = GetLastToken(capturedQuery);
 
-				if (splitQuery.empty())
+				if (oldLastToken.size() == 0)
 				{
 					return 0;
 				}
 
-				const StrView oldLastToken = splitQuery.back();
-
-				// Find the start of the last token
-				IndexT startOfLastToken = static_cast<IndexT>(capturedQuery.size() - oldLastToken.size());
-				while (startOfLastToken > 0)
-				{
-					if (StrView{ capturedQuery.data() + startOfLastToken, oldLastToken.size() } == oldLastToken)
-					{
-						break;
-					}
-					--startOfLastToken;
-				}
+				const IndexT startOfLastToken = static_cast<IndexT>(oldLastToken.data() - capturedQuery.data());
 
 				data->DeleteChars(static_cast<int>(startOfLastToken), static_cast<int>(capturedQuery.size()) - static_cast<int>(startOfLastToken));
 				data->InsertChars(static_cast<int>(startOfLastToken), newLastToken.c_str(), newLastToken.c_str() + newLastToken.size());
@@ -205,11 +197,11 @@ void ImSearch::SearchBar(const char* hint)
 		// If the preview text was not set by us,
 		// it may not 'complete' what has currently
 		// been typed. Check if this is the case.
-		const std::vector<std::string> splitQuery = SplitTokens(userQuery);
+		const StrView lastToken = GetLastToken(userQuery);
 
-		if (!splitQuery.empty())
+		if (lastToken.size() != 0)
 		{
-			StrView previewToDisplay = GetStringNeededToCompletePartial(splitQuery.back(), context.result.output.previewText);
+			StrView previewToDisplay = GetStringNeededToCompletePartial(lastToken, context.result.output.previewText);
 
 			if (previewToDisplay.size() > 0)
 			{
@@ -662,14 +654,12 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 {
 	output.previewText.clear();
 
-	const std::vector<std::string> tokensInQuery = SplitTokens(input.userQuery);
+	const StrView tokenToComplete = GetLastToken(input.userQuery);
 
-	if (tokensInQuery.empty())
+	if (tokenToComplete.size() == 0)
 	{
 		return;
 	}
-
-	const StrView tokenToComplete = tokensInQuery.back();
 
 	for (const IndexT indexAndFlag : output.displayOrder)
 	{
@@ -680,9 +670,8 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 
 		const IndexT index = Output::GetIndex(indexAndFlag);
 		const StrView text = input.stringStorage[index];
-		const std::vector<std::string> tokens = SplitTokens(text);
-
-		for (const StrView token : tokens)
+		IndexT offset = 0;
+		for (StrView token = GetNextToken(text, offset); token.size() != 0; token = GetNextToken(text, offset))
 		{
 			if (GetStringNeededToCompletePartial(tokenToComplete, token).len != 0)
 			{
@@ -1201,30 +1190,25 @@ ImSearch::IndexT ImSearch::ImFuzzyScorer::GetMemoizedTokenisedStringIndex(StrVie
 	return it->second;
 }
 
-std::vector<std::string> ImSearch::SplitTokens(StrView s)
+bool ImSearch::IsTokenChar(char c)
 {
-	std::vector<std::string> tokens{};
-	std::string current{};
-	for (char c : s)
-	{
-		if (std::isalnum(static_cast<unsigned char>(c)))
-		{
-			current += c;
-			continue;
-		}
+	return std::isalnum(static_cast<unsigned char>(c)) != 0;
+}
 
-		if (!current.empty())
-		{
-			tokens.push_back(std::move(current));
-			current.clear();
-		}
-	}
+ImSearch::StrView ImSearch::GetLastToken(StrView s)
+{
+	using ReverseIt = std::reverse_iterator<const char*>;
+	const ReverseIt tokenEnd = std::find_if(ReverseIt(s.end()), ReverseIt(s.begin()), IsTokenChar);
+	const ReverseIt tokenStart = std::find_if_not(tokenEnd, ReverseIt(s.begin()), IsTokenChar);
+	return { tokenStart.base(), static_cast<IndexT>(tokenEnd.base() - tokenStart.base()) };
+}
 
-	if (!current.empty())
-	{
-		tokens.push_back(std::move(current));
-	}
-	return tokens;
+ImSearch::StrView ImSearch::GetNextToken(StrView s, IndexT& offset)
+{
+	const char* tokenStart = std::find_if(s.begin() + offset, s.end(), IsTokenChar);
+	const char* tokenEnd = std::find_if_not(tokenStart, s.end(), IsTokenChar);
+	offset = static_cast<IndexT>(tokenEnd - s.begin());
+	return { tokenStart, static_cast<IndexT>(tokenEnd - tokenStart) };
 }
 
 ImSearch::StrView ImSearch::GetStringNeededToCompletePartial(StrView partial, StrView complete)
@@ -1246,7 +1230,6 @@ ImSearch::IndexT ImSearch::MakeTokenisedString(StrView original, StringStorage& 
 {
 	// This function doesn't have the best readability, but it avoids heap allocating as much as possible. Sorry dear reader!
 
-	const auto isTokenChar = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
 	const auto getMutableStrFromBuffer = [&storage](IndexT index) { return const_cast<char*>(storage[index].data()); };
 
 	// Reserve the space for the result. The tokenised string is never
@@ -1256,26 +1239,14 @@ ImSearch::IndexT ImSearch::MakeTokenisedString(StrView original, StringStorage& 
 	storage.Emplace(original);
 
 	// Put the tokens above the result in the storage
-	for (IndexT i = 0; i < original.size();)
+	IndexT offset = 0;
+	for (StrView originalToken = GetNextToken(original, offset); originalToken.size() != 0; originalToken = GetNextToken(original, offset))
 	{
-		if (!isTokenChar(original[i]))
-		{
-			i++;
-			continue;
-		}
-
-		const IndexT tokenStart = i;
-		while (i < original.size() && isTokenChar(original[i]))
-		{
-			i++;
-		}
-
-		const IndexT tokenLen = i - tokenStart;
 		const IndexT tokenIdx = storage.NumOfStrings();
-		storage.Emplace({ original.data() + tokenStart, tokenLen });
+		storage.Emplace(originalToken);
 
 		char* token = getMutableStrFromBuffer(tokenIdx);
-		std::transform(token, token + tokenLen, token,
+		std::transform(token, token + originalToken.size(), token,
 			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	}
 	const IndexT endTokenIndex = storage.NumOfStrings();
