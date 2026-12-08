@@ -1159,26 +1159,43 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 void ImSearch::ImFuzzyScorer::Begin(const ScoringBeginData& beginData)
 {
 	userQuery = { beginData.userQuery, static_cast<IndexT>(beginData.userQueryLen) };
-	tokenSortedUserQuery = MakeTokenisedString(userQuery);
+	tokenizedUserQueryIdx = GetMemoizedTokenisedStringIndex(userQuery);
 }
 
 float ImSearch::ImFuzzyScorer::Score(const ScoringData& scoringData)
 {
-	std::string text = { scoringData.text, static_cast<IndexT>(scoringData.textLen) };
+	StrView text = { scoringData.text, static_cast<IndexT>(scoringData.textLen) };
+	StrView tokenizedText = stringBuffer[GetMemoizedTokenisedStringIndex(text)];
+
+	StrView tokenizedUserQuery = stringBuffer[tokenizedUserQueryIdx];
+
 	return WeightedRatio(userQuery,
-		tokenSortedUserQuery,
+		tokenizedUserQuery,
 		text,
-		GetMemoizedTokenisedString(text),
+		tokenizedText,
 		levenshteinBuffers);
 }
 
-ImSearch::StrView ImSearch::ImFuzzyScorer::GetMemoizedTokenisedString(const std::string& original)
+ImSearch::IndexT ImSearch::ImFuzzyScorer::GetMemoizedTokenisedStringIndex(StrView original)
 {
-	auto it = cachedTokenizedStrings.find(original);
-
-	if (it == cachedTokenizedStrings.end())
+	ImU64 hash = 14695981039346656037ULL;
+	for (char c : original)
 	{
-		it = cachedTokenizedStrings.emplace(original, MakeTokenisedString(original)).first;
+		hash ^= static_cast<unsigned char>(c);
+		hash *= 1099511628211ULL;
+	}
+
+	auto it = stringHashToTokenizedStringIdx.find(hash);
+
+	if (it == stringHashToTokenizedStringIdx.end())
+	{
+		IndexT idx = MakeTokenisedString(original, stringBuffer);
+		// Note we only check the hash, we don't store the original string.
+		// This leads to incorrect behaviour if there is a hash collision, but
+		// is incredibly rare to happen in practice: 
+		// (1 in 3.7 billion chance at 100k entries, 1 in 37 million at 1M entries)
+		// This could lead to scoring being slightly wrong 
+		it = stringHashToTokenizedStringIdx.emplace(hash, idx).first;
 	}
 
 	return it->second;
@@ -1210,22 +1227,6 @@ std::vector<std::string> ImSearch::SplitTokens(StrView s)
 	return tokens;
 }
 
-std::string ImSearch::Join(const std::vector<std::string>& tokens)
-{
-	if (tokens.empty())
-	{
-		return {};
-	}
-
-	std::string res = tokens[0];
-	for (size_t i = 1; i < tokens.size(); i++)
-	{
-		res += ' ';
-		res += tokens[i];
-	}
-	return res;
-}
-
 ImSearch::StrView ImSearch::GetStringNeededToCompletePartial(StrView partial, StrView complete)
 {
 	if (complete.size() <= partial.size())
@@ -1241,18 +1242,84 @@ ImSearch::StrView ImSearch::GetStringNeededToCompletePartial(StrView partial, St
 	return { complete.data() + partial.size(), complete.size() - partial.size() };
 }
 
-std::string ImSearch::MakeTokenisedString(StrView original)
+ImSearch::IndexT ImSearch::MakeTokenisedString(StrView original, StringStorage& storage)
 {
-	std::vector<std::string> targetTokens = SplitTokens(original);
-	std::sort(targetTokens.begin(), targetTokens.end());
-	std::string processedTarget = Join(targetTokens);
+	// This function doesn't have the best readability, but it avoids heap allocating as much as possible. Sorry dear reader!
 
-	for (char& c : processedTarget)
+	const auto isTokenChar = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; };
+	const auto getMutableStrFromBuffer = [&storage](IndexT index) { return const_cast<char*>(storage[index].data()); };
+
+	// Reserve the space for the result. The tokenised string is never
+	// longer than the original, so the original always fits. We shrink
+	// it to the actual size at the end.
+	const IndexT resultIndex = storage.NumOfStrings();
+	storage.Emplace(original);
+
+	// Put the tokens above the result in the storage
+	for (IndexT i = 0; i < original.size();)
 	{
-		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		if (!isTokenChar(original[i]))
+		{
+			i++;
+			continue;
+		}
+
+		const IndexT tokenStart = i;
+		while (i < original.size() && isTokenChar(original[i]))
+		{
+			i++;
+		}
+
+		const IndexT tokenLen = i - tokenStart;
+		const IndexT tokenIdx = storage.NumOfStrings();
+		storage.Emplace({ original.data() + tokenStart, tokenLen });
+
+		char* token = getMutableStrFromBuffer(tokenIdx);
+		std::transform(token, token + tokenLen, token,
+			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	}
+	const IndexT endTokenIndex = storage.NumOfStrings();
+
+	// Sort the tokens. To avoid allocating, we temporarily
+	// append the token indices to endIndices and sort those.
+	for (IndexT tokenIndex = resultIndex + 1; tokenIndex < endTokenIndex; tokenIndex++)
+	{
+		storage.endIndices.push_back(tokenIndex);
 	}
 
-	return processedTarget;
+	const auto sortedTokensBegin = storage.endIndices.begin() + endTokenIndex;
+	const auto sortedTokensEnd = storage.endIndices.end();
+	std::sort(sortedTokensBegin, sortedTokensEnd,
+		[&](size_t lhs, size_t rhs)
+		{
+			const StrView lhsToken = storage[static_cast<IndexT>(lhs)];
+			const StrView rhsToken = storage[static_cast<IndexT>(rhs)];
+			return std::lexicographical_compare(lhsToken.begin(), lhsToken.end(), rhsToken.begin(), rhsToken.end());
+		});
+
+	// Join the sorted tokens in the reserved space
+	char* result = getMutableStrFromBuffer(resultIndex);
+	for (auto it = sortedTokensBegin; it != sortedTokensEnd; ++it)
+	{
+		if (it != sortedTokensBegin)
+		{
+			*result++ = ' ';
+		}
+
+		const StrView token = storage[static_cast<IndexT>(*it)];
+		std::memcpy(result, token.data(), token.size());
+		result += token.size();
+	}
+
+	// Shrink the result to its actual size, and the storage
+	// so we don't store the temporary tokens anymore
+	*result = '\0';
+	const size_t resultEnd = static_cast<size_t>(result - storage.buffer.data()) + 1;
+	storage.endIndices[resultIndex] = resultEnd;
+	storage.endIndices.resize(resultIndex + 1);
+	storage.buffer.resize(resultEnd);
+
+	return resultIndex;
 }
 
 // This file has been altered to better fit ImSearch.

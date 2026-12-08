@@ -129,6 +129,11 @@ namespace ImSearch
 
 		bool operator==(const StringStorage& other) const;
 
+		IndexT NumOfStrings() const
+		{
+			return static_cast<IndexT>(endIndices.size());
+		}
+
 		std::vector<char> buffer{};
 		std::vector<size_t> endIndices{};
 	};
@@ -220,11 +225,12 @@ namespace ImSearch
 		IMSEARCH_API float Score(const ScoringData& scoringData) override;
 
 	private:
-		StrView GetMemoizedTokenisedString(const std::string& original);
+		IndexT GetMemoizedTokenisedStringIndex(StrView original);
 
-		std::unordered_map<std::string, std::string> cachedTokenizedStrings{};
+		StringStorage stringBuffer{};
+		std::unordered_map<ImU64, IndexT> stringHashToTokenizedStringIdx{};
 		LevenshteinBuffers levenshteinBuffers{};
-		std::string tokenSortedUserQuery{};
+		IndexT tokenizedUserQueryIdx{};
 		StrView userQuery{};
 	};
 
@@ -296,11 +302,9 @@ namespace ImSearch
 
 	IMSEARCH_API std::vector<std::string> SplitTokens(StrView s);
 
-	IMSEARCH_API std::string Join(const std::vector<std::string>& tokens);
-
 	IMSEARCH_API StrView GetStringNeededToCompletePartial(StrView partial, StrView complete);
 
-	IMSEARCH_API std::string MakeTokenisedString(StrView original);
+	IMSEARCH_API IndexT MakeTokenisedString(StrView original, StringStorage& storage);
 
 	IMSEARCH_API IndexT LevenshteinDistance(StrView s1, StrView s2, LevenshteinBuffers& buffers);
 
