@@ -281,7 +281,7 @@ namespace ImSearch
 
 	struct ScoringData
 	{
-		// The text of the searchable or synonym being scored. 
+		// The text of the searchable or synonym being scored.
 		// Not guaranteed to be null-terminated, use textLen.
 		const char* text{};
 		size_t textLen{};
@@ -295,14 +295,14 @@ namespace ImSearch
 
 		// Called before any calls to Score. Use this to preprocess the user's
 		// query, so you don't have to do so for every searchable.
-		virtual void Begin( const ScoringBeginData& beginData )
+		virtual void Begin(const ScoringBeginData& beginData)
 		{
-			( void )beginData;
+			(void)beginData;
 		}
 
 		// Called once for every searchable and synonym, only when results need updating.
 		// Expected to return a value between 0.0 and 1.0f (inclusive).
-		virtual float Score( const ScoringData& scoringData ) = 0;
+		virtual float Score(const ScoringData& scoringData) = 0;
 
 		// Called after the last call to Score.
 		virtual void End()
@@ -337,10 +337,10 @@ namespace ImSearch
 	//
 	// ImSearch only stores a reference to your scorer, so make sure it is
 	// still alive until it is popped. See imsearch_demo.cpp for an example scorer.
-	IMSEARCH_API void PushScorer( ImSearchScorerBase& scorer );
+	IMSEARCH_API void PushScorer(ImSearchScorerBase& scorer);
 
 	// Undo PushScorer. Undo multiple pushes at once by increasing count.
-	IMSEARCH_API void PopScorer( int count = 1 );
+	IMSEARCH_API void PopScorer(int count = 1);
 
 	//-----------------------------------------------------------------------------
 	// [SECTION] Demo
@@ -380,11 +380,11 @@ void ImSearch::SearchableItem(const char* name, T&& callback)
 
 	struct CallbackWrapper
 	{
-		TNonRef mUserCallback;
+		TNonRef userCallback;
 
 		bool operator()(const char* name) const
 		{
-			(void)mUserCallback(name);
+			(void)userCallback(name);
 			return false;
 		}
 	};

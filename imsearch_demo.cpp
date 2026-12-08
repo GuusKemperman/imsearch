@@ -18,10 +18,10 @@ namespace
 
 	struct Person
 	{
-		const char* mFirstName;
-		const char* mLastName;
-		const char* mCountry;
-		const char* mHobby;
+		const char* firstName;
+		const char* lastName;
+		const char* country;
+		const char* hobby;
 	};
 
 	std::array<Person, 25> people{ {{"John", "Doe", "USA", "Photography"},{"Jane", "Smith", "Canada", "Painting"},{"Carlos", "Garcia", "Spain", "Cooking"},{"Li", "Wei", "China", "Chess"},{"Anna", "Muller", "Germany", "Hiking"},{"Yuki", "Tanaka", "Japan", "Origami"},{"Marco", "Rossi", "Italy", "Soccer"},{"Olga", "Ivanova", "Russia", "Reading"},{"Pierre", "Dubois", "France", "Wine Tasting"},{"Maria", "Silva", "Brazil", "Dancing"},{"Ahmed", "Khan", "Egypt", "Swimming"},{"Emma", "Johnson", "Australia", "Surfing"},{"Lars", "Andersen", "Denmark", "Lego Building"},{"Sofia", "Papadopoulos", "Greece", "Philosophy"},{"James", "Wilson", "UK", "Gardening"},{"Isabella", "Lopez", "Mexico", "Guitar"},{"David", "Kim", "South Korea", "Taekwondo"},{"Fatima", "Ali", "Pakistan", "Calligraphy"},{"Michael", "Brown", "New Zealand", "Rugby"},{"Amina", "Juma", "Kenya", "Running"},{"Elena", "Vasile", "Romania", "Poetry"},{"George", "Peterson", "Sweden", "Skiing"},{"Chloe", "Martin", "Belgium", "Comics"},{"Raj", "Patel", "India", "Yoga"},{"Lily", "Chen", "Singapore", "Food Blogging"}} };
@@ -45,19 +45,19 @@ namespace
 	public:
 		void Begin(const ImSearch::ScoringBeginData& beginData) override
 		{
-			const size_t len = std::min(beginData.userQueryLen, sizeof(mFilter.InputBuf) - 1);
-			memcpy(mFilter.InputBuf, beginData.userQuery, len);
-			mFilter.InputBuf[len] = '\0';
-			mFilter.Build();
+			const size_t len = std::min(beginData.userQueryLen, sizeof(filter.InputBuf) - 1);
+			memcpy(filter.InputBuf, beginData.userQuery, len);
+			filter.InputBuf[len] = '\0';
+			filter.Build();
 		}
 
 		float Score(const ImSearch::ScoringData& scoringData) override
 		{
-			return mFilter.PassFilter(scoringData.text, scoringData.text + scoringData.textLen) ? 1.0f : 0.0f;
+			return filter.PassFilter(scoringData.text, scoringData.text + scoringData.textLen) ? 1.0f : 0.0f;
 		}
 
 	private:
-		ImGuiTextFilter mFilter{};
+		ImGuiTextFilter filter{};
 	};
 }
 
@@ -219,7 +219,7 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 
 
 
-#ifdef HAS_CPP14 // C++11 didnt support lambda captures by value. 
+#ifdef HAS_CPP14 // C++11 didnt support lambda captures by value.
 			if (ImSearchDemo_CollapsingHeader("Lambdas and captures"))
 			{
 				const std::string tooltip = GetRandomString(seed, randStr);
@@ -324,12 +324,12 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 		if (ImSearch::BeginSearch(ImSearchFlags_NoTextHighlighting))
 		{
 			ImSearch::SearchBar();
-			
+
 			ImSearch::BeginHighlightZone(ImSearch::GetUserQuery());
 
 			static ImGuiTableFlags flags =
 				ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortMulti
-				| ImGuiTableFlags_RowBg  | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersV | ImGuiTableFlags_NoBordersInBody;
+				| ImGuiTableFlags_RowBg |ImGuiTableFlags_BordersOuter | ImGuiTableFlags_BordersV | ImGuiTableFlags_NoBordersInBody;
 
 			if (ImGui::BeginTable("My beautiful table!", 4, flags))
 			{
@@ -341,29 +341,29 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 				ImGui::TableSetupColumn("Hobby", ImGuiTableColumnFlags_DefaultSort, 0.0f, Person_Hobby);
 				ImGui::TableHeadersRow();
 
-				if (ImGuiTableSortSpecs* sort_specs = ImGui::TableGetSortSpecs())
+				if (ImGuiTableSortSpecs* sortSpecs = ImGui::TableGetSortSpecs())
 				{
-					if (sort_specs->SpecsDirty)
+					if (sortSpecs->SpecsDirty)
 					{
-						std::sort(people.begin(), people.end(), 
+						std::sort(people.begin(), people.end(),
 							[&](Person& lhs, Person& rhs)
 							{
-								switch (sort_specs->Specs->ColumnUserID)
+								switch (sortSpecs->Specs->ColumnUserID)
 								{
-								case Person_FirstName: return strcmp(lhs.mFirstName, rhs.mFirstName) > 0;
-								case Person_LastName: return strcmp(lhs.mLastName, rhs.mLastName) > 0;
-								case Person_Country: return strcmp(lhs.mCountry, rhs.mCountry) > 0;
-								case Person_Hobby: return strcmp(lhs.mHobby, rhs.mHobby) > 0;
+								case Person_FirstName: return strcmp(lhs.firstName, rhs.firstName) > 0;
+								case Person_LastName: return strcmp(lhs.lastName, rhs.lastName) > 0;
+								case Person_Country: return strcmp(lhs.country, rhs.country) > 0;
+								case Person_Hobby: return strcmp(lhs.hobby, rhs.hobby) > 0;
 								default: return false;
 								}
 							});
 
-						if (sort_specs->Specs->SortDirection == ImGuiSortDirection_Descending)
+						if (sortSpecs->Specs->SortDirection == ImGuiSortDirection_Descending)
 						{
 							std::reverse(people.begin(), people.end());
 						}
 
-						sort_specs->SpecsDirty = false;
+						sortSpecs->SpecsDirty = false;
 					}
 				}
 
@@ -374,26 +374,26 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 						[&](const char*)
 						{
 							ImGui::TableNextRow();
-							
-							ImGui::TableNextColumn();
-							ImGui::TextUnformatted(person.mFirstName);
 
 							ImGui::TableNextColumn();
-							ImGui::TextUnformatted(person.mLastName);
+							ImGui::TextUnformatted(person.firstName);
 
 							ImGui::TableNextColumn();
-							ImGui::TextUnformatted(person.mCountry);
+							ImGui::TextUnformatted(person.lastName);
 
 							ImGui::TableNextColumn();
-							ImGui::TextUnformatted(person.mHobby);
+							ImGui::TextUnformatted(person.country);
+
+							ImGui::TableNextColumn();
+							ImGui::TextUnformatted(person.hobby);
 
 							return true;
 						}))
 					{
-						ImSearch::AddSynonym(person.mFirstName);
-						ImSearch::AddSynonym(person.mLastName);
-						ImSearch::AddSynonym(person.mCountry);
-						ImSearch::AddSynonym(person.mHobby);
+						ImSearch::AddSynonym(person.firstName);
+						ImSearch::AddSynonym(person.lastName);
+						ImSearch::AddSynonym(person.country);
+						ImSearch::AddSynonym(person.hobby);
 						ImSearch::PopSearchable();
 					}
 				}
