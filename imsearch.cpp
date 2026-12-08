@@ -5,6 +5,8 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <cstring>
+
 namespace ImSearch
 {
 	static void BringResultUpToDate(ImSearch::Result& result);
