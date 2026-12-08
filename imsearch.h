@@ -274,7 +274,7 @@ namespace ImSearch
 	struct ScoringBeginData
 	{
 		// String is guaranteed to stay alive until ImSearchScorerBase::End is called
-		// Not guaranteed to be null-terminated, use userQueryLen.
+		// Guaranteed to be null-terminated.
 		const char* userQuery{};
 		size_t userQueryLen{};
 	};
@@ -282,7 +282,7 @@ namespace ImSearch
 	struct ScoringData
 	{
 		// The text of the searchable or synonym being scored.
-		// Not guaranteed to be null-terminated, use textLen.
+		// Guaranteed to be null-terminated.
 		const char* text{};
 		size_t textLen{};
 	};

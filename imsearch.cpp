@@ -237,7 +237,7 @@ void ImSearch::Submit()
 	// Assumes the compiler put the vtable at the start of the struct
 	// This should work even if RTTI is disabled
 	const void* scorerBytes = &scorer;
-	std::memcpy( &context.input.scorerVTable, scorerBytes, sizeof( void* ) );
+	std::memcpy(&context.input.scorerVTable, scorerBytes, sizeof(void*));
 
 	context.input.scorerConfigHash = scorer.GetConfigurationHash();
 
@@ -250,6 +250,7 @@ void ImSearch::Submit()
 	DisplayToUser(context, lastValidResult);
 
 	context.hasSubmitted = true;
+	context.input.stringStorage.Clear();
 	context.input.entries.clear();
 	context.input.bonuses.clear();
 	context.displayCallbacks.clear();
@@ -295,18 +296,19 @@ bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable 
 		return pushResult;
 	}
 
+	const IndexT currentIndex = static_cast<IndexT>(context.input.entries.size());
+
 	context.input.entries.emplace_back();
-	Searchable& searchable = context.input.entries.back();
-	searchable.text = name;
+	context.input.stringStorage.Emplace(StrView{ name });
 
 	// Note that vTable could null here, e.g. for synonyms
 	context.displayCallbacks.emplace_back();
 	context.displayCallbacks.back().onDisplayStart = Callback{ functor, vTable };
 
-	const IndexT currentIndex = static_cast<IndexT>(context.input.entries.size() - static_cast<size_t>(1ull));
-
 	if (!context.pushStack.empty())
 	{
+		Searchable& searchable = context.input.entries.back();
+
 		const IndexT parentIndex = context.pushStack.top();
 		searchable.indexOfParent = parentIndex;
 
@@ -523,11 +525,11 @@ void ImSearch::AssignInitialScores(const Input& input, ReusableBuffers& buffers)
 
 	for (IndexT i = 0; i < static_cast<IndexT>(input.entries.size()); i++)
 	{
-		const Searchable& entry = input.entries[i];
+		const StrView text = input.stringStorage[i];
 
 		ScoringData scoreData{};
-		scoreData.text = entry.text.c_str();
-		scoreData.textLen = entry.text.size();
+		scoreData.text = text.data();
+		scoreData.textLen = text.size();
 
 		float score = scorer.Score(scoreData);
 
@@ -676,8 +678,9 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 			continue;
 		}
 
-		const Searchable& searchable = input.entries[Output::GetIndex(indexAndFlag)];
-		const std::vector<std::string> tokens = SplitTokens(searchable.text);
+		const IndexT index = Output::GetIndex(indexAndFlag);
+		const StrView text = input.stringStorage[index];
+		const std::vector<std::string> tokens = SplitTokens(text);
 
 		for (const StrView token : tokens)
 		{
@@ -708,7 +711,7 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 	{
 		const IndexT index = Output::GetIndex(*it);
 
-		const Searchable& searchable = result.input.entries[index];
+		const StrView text = result.input.stringStorage[index];
 		const DisplayCallbacks& callbacks = context.displayCallbacks[index];
 
 		if (Output::IsEnd(*it))
@@ -730,7 +733,7 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 			ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 		}
 
-		if (callbacks.onDisplayStart(searchable.text.c_str()))
+		if (callbacks.onDisplayStart(text.data()))
 		{
 			continue;
 		}
@@ -856,6 +859,48 @@ void ImSearch::Callback::ClearData()
 	userFunctor = nullptr;
 }
 
+void ImSearch::StringStorage::Emplace(StrView data)
+{
+	const size_t dataSize = data.size() + 1;
+
+	if (endIndices.empty())
+	{
+		endIndices.push_back(dataSize);
+	}
+	else
+	{
+		endIndices.push_back(endIndices.back() + dataSize);
+	}
+
+	const size_t oldBufferSize = buffer.size();
+	const size_t newBufferSize = oldBufferSize + dataSize;
+
+	buffer.resize(newBufferSize);
+	std::memcpy(buffer.data() + oldBufferSize, data.data(), dataSize - 1);
+}
+
+ImSearch::StrView ImSearch::StringStorage::operator[](const IndexT index) const
+{
+	const size_t startIndex = index == 0 ? 0 : endIndices[index - 1];
+	const size_t endIndex = endIndices[index];
+	return { &buffer[startIndex], static_cast<IndexT>(endIndex - startIndex - 1) };
+}
+
+void ImSearch::StringStorage::Clear()
+{
+	buffer.clear();
+	endIndices.clear();
+}
+
+bool ImSearch::StringStorage::operator==(const StringStorage& other) const
+{
+	// Early out if the size of either buffer does not match
+	return endIndices.size() == other.endIndices.size()
+		&& buffer.size() == other.buffer.size()
+		&& endIndices == other.endIndices
+		&& buffer == other.buffer;
+}
+
 bool ImSearch::operator==(const StrView& lhs, const StrView& rhs)
 {
 	return lhs.len == rhs.len
@@ -865,8 +910,7 @@ bool ImSearch::operator==(const StrView& lhs, const StrView& rhs)
 
 bool ImSearch::operator==(const Searchable& lhs, const Searchable& rhs)
 {
-	return lhs.text == rhs.text
-		&& lhs.indexOfFirstChild == rhs.indexOfFirstChild
+	return lhs.indexOfFirstChild == rhs.indexOfFirstChild
 		&& lhs.indexOfLastChild == rhs.indexOfLastChild
 		&& lhs.indexOfParent == rhs.indexOfParent
 		&& lhs.indexOfNextSibling == rhs.indexOfNextSibling;
@@ -879,6 +923,7 @@ bool ImSearch::operator==(const Input& lhs, const Input& rhs)
 		&& lhs.bonuses == rhs.bonuses
 		&& lhs.scorerVTable == rhs.scorerVTable
 		&& lhs.scorerConfigHash == rhs.scorerConfigHash
+		&& lhs.stringStorage == rhs.stringStorage
 		&& std::equal_to<float>{}(lhs.cutoffStrength, rhs.cutoffStrength); // Avoids -Wfloat-equal warning
 }
 

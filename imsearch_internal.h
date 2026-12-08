@@ -15,6 +15,7 @@
 #include <functional>
 #include <unordered_map>
 #include <limits>
+#include <cstring>
 
 namespace ImSearch
 {
@@ -36,19 +37,32 @@ namespace ImSearch
 	struct StrView
 	{
 		StrView() = default;
+
 		StrView(const std::string& string) :
 			str(string.data()),
-			len(static_cast<IndexT>(string.size())) {}
+			len(static_cast<IndexT>(string.size()))
+		{}
+
+		StrView(const char* data) :
+			str(data),
+			len(static_cast<IndexT>(std::strlen(data)))
+		{}
+
 		StrView(const char* data, IndexT size) :
 			str(data),
-			len(size) {}
+			len(size)
+		{}
 
 		const char* begin() const { return str; }
 		const char* end() const { return str + len; }
 		const char* data() const { return str; }
 		IndexT size() const { return len; }
 
-		const char& operator[](IndexT i) const { IM_ASSERT(i < len); return str[i]; }
+		const char& operator[](IndexT i) const
+		{
+			IM_ASSERT(i < len);
+			return str[i];
+		}
 
 		const char* str{};
 		IndexT len{};
@@ -105,10 +119,22 @@ namespace ImSearch
 		void* userFunctor{};
 	};
 
+	struct StringStorage
+	{
+		void Emplace(StrView data);
+
+		StrView operator[](IndexT index) const;
+
+		void Clear();
+
+		bool operator==(const StringStorage& other) const;
+
+		std::vector<char> buffer{};
+		std::vector<size_t> endIndices{};
+	};
+
 	struct Searchable
 	{
-		std::string text{};
-
 		IndexT indexOfFirstChild = sNullIndex;
 		IndexT indexOfLastChild = sNullIndex;
 		IndexT indexOfParent = sNullIndex;
@@ -117,10 +143,15 @@ namespace ImSearch
 
 	struct Input
 	{
+		StringStorage stringStorage{};
+
 		std::vector<Searchable> entries{};
 		std::vector<float> bonuses{};
+
 		std::string userQuery{};
+
 		float cutoffStrength = sDefaultCutoffStrength;
+
 		const void* scorerVTable{};
 		size_t scorerConfigHash{};
 	};
