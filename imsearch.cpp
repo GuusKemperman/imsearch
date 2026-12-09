@@ -794,16 +794,55 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 	const std::string& userQuery = result.Input.UserQuery;
 	const std::vector<IndexT>& displayOrder = result.Output.DisplayOrder;
 
+	// Returns the position of the end marker of the searchable at i
+	const auto findEnd = [&displayOrder](size_t i) -> size_t
+	{
+		const auto end = std::find(displayOrder.begin() + i + 1, displayOrder.end(), Output::GetIndex(displayOrder[i]) | Output::sDisplayEndFlag);
+		IM_ASSERT(end != displayOrder.end());
+		return static_cast<size_t>(end - displayOrder.begin());
+	};
+
+	// Returns the result of the user's push callback
+	const auto push = [&context, &result](IndexT index) -> bool
+	{
+		ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+		Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.CallbackStorage.GetCallback(context.DisplayCallbacks[index].PushIndex));
+		return pusher.Push(result.Input.StringStorage[index].data());
+	};
+
+	// Returns true if the searchable had a pop callback to invoke
+	const auto pop = [&context](IndexT index) -> bool
+	{
+		const IndexT popIndex = context.DisplayCallbacks[index].PopIndex;
+		if (popIndex == sNullIndex)
+		{
+			return false;
+		}
+		static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(popIndex)).Pop();
+		return true;
+	};
+
 	// Push a separate ID, so that the open/close state of nodes
 	// can differ depending on whether we are searching or not
 	ImGui::PushID(0xBadA55);
 
 	const bool wantUseClipper = context.Clipper != nullptr;
-	const bool canUseClipper = wantUseClipper && !context.WasVisiblePreviousFrame.empty();
-	if (canUseClipper)
+	std::vector<bool>& wasVisible = context.WasVisiblePreviousFrame;
+
+	ImGuiListClipper* imguiClipper = nullptr;
+	if (wantUseClipper)
 	{
-		int numVisibleItems = static_cast<int>(std::count(context.WasVisiblePreviousFrame.begin(), context.WasVisiblePreviousFrame.end(), true));
-		context.Clipper->ImGuiListClipper.Begin(numVisibleItems);
+		// The clipper needs to know which items were visible, so it can
+		// only be used once we have displayed this result without it
+		if (wasVisible.empty())
+		{
+			wasVisible.resize(displayOrder.size());
+		}
+		else
+		{
+			imguiClipper = &context.Clipper->ImGuiListClipper;
+			imguiClipper->Begin(static_cast<int>(std::count(wasVisible.begin(), wasVisible.end(), true)));
+		}
 	}
 
 	const bool hasHighlighting = (context.Flags & ImSearchFlags_NoTextHighlighting) == 0;
@@ -812,165 +851,92 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 		BeginHighlightZone(userQuery.c_str());
 	}
 
-	if (canUseClipper)
+	size_t i = 0;
+	int clipperRow = 0;
+	int popsLeftToDo = 0;
+
+	// Without a clipper, everything is displayed in a single step
+	while (imguiClipper != nullptr ? imguiClipper->Step() : i != displayOrder.size())
 	{
-		ImGuiListClipper& ImGuiListClipper = context.Clipper->ImGuiListClipper;
+		const int displayStart = imguiClipper != nullptr ? imguiClipper->DisplayStart : -1;
+		const int displayEnd = imguiClipper != nullptr ? imguiClipper->DisplayEnd : std::numeric_limits<int>::max();
 
-		auto it = displayOrder.begin();
-		int numItemsDisplayed = 0;
-		int popsLeftToDo = 0;
-
-		while (ImGuiListClipper.Step())
+		for (; i != displayOrder.size(); ++i)
 		{
-			for (; it != displayOrder.end(); ++it)
+			const IndexT index = Output::GetIndex(displayOrder[i]);
+
+			if (Output::IsEnd(displayOrder[i]))
 			{
-				const IndexT index = Output::GetIndex(*it);
+				popsLeftToDo -= pop(index);
+				continue;
+			}
 
-				const DisplayCallbacks& callbacks = context.DisplayCallbacks[index];
+			if (clipperRow < displayStart)
+			{
+				// Determine if any of our descendants would be visible, in which case we cannot clip this item
+				const size_t childrenEnd = findEnd(i);
+				const int numVisibleBecauseOfThisOne = static_cast<int>(std::count(wasVisible.begin() + i, wasVisible.begin() + childrenEnd, true));
 
-				if (Output::IsEnd(*it))
+				if (clipperRow + numVisibleBecauseOfThisOne <= displayStart)
 				{
-					if (callbacks.PopIndex != sNullIndex)
-					{
-						Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
-						popper.Pop();
-						popsLeftToDo--;
-					}
+					// None of our descendants reach the visible range, skip all of them
+					i = childrenEnd;
+					clipperRow += numVisibleBecauseOfThisOne;
 					continue;
 				}
-
-				if (numItemsDisplayed < ImGuiListClipper.DisplayStart)
-				{
-					// Determine if any of our descendants would be visible, in which case we cannot clip this item
-					auto childrenBegin = it + 1;
-					auto childrenEnd = std::find(childrenBegin, displayOrder.end(), index | Output::sDisplayEndFlag);
-					IM_ASSERT(childrenEnd != displayOrder.end());
-
-					auto beginIdx = it - displayOrder.begin();
-					auto endIdx = childrenEnd - displayOrder.begin();
-
-					int numVisibleBecauseOfThisOne = static_cast<int>(std::count(context.WasVisiblePreviousFrame.begin() + beginIdx, context.WasVisiblePreviousFrame.begin() + endIdx, true));
-
-					if (numItemsDisplayed + numVisibleBecauseOfThisOne <= ImGuiListClipper.DisplayStart)
-					{
-						// None or our descendants can reach us, skip all of them
-						it = childrenEnd;
-						numItemsDisplayed += numVisibleBecauseOfThisOne;
-						continue;
-					}
-				}
-
-				if (numItemsDisplayed <= ImGuiListClipper.DisplayStart)
-				{
-					// If less than: We are before the range provided by the clipper, so normally we could skip this: but we need to know how many children a tree node can potentially display to determine
-					// if we need to display it (some of these children might be on screen, some might be open, some might closed, etc)
-					// Since we are now displaying items above the visible area, we have to set the cursor position ourselves to ensure it actually gets clipped correctly
-					// If equal to: We caught up. Reset the Y cursor, since we messed with the cursor on previous iterations
-					ImGuiListClipper.SeekCursorForItem(numItemsDisplayed);
-				}
-
-				ImGui::SetNextItemOpen(true, ImGuiCond_Once);
-
-				Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.CallbackStorage.GetCallback(callbacks.PushIndex));
-				const StrView text = result.Input.StringStorage[index];
-
-				const bool pushResult = pusher.Push(text.data());
-				numItemsDisplayed++;
-				// The pop callback is only invoked if the push callback returned true
-				popsLeftToDo += pushResult && callbacks.PopIndex != sNullIndex;
-				
-				context.WasVisiblePreviousFrame[it - displayOrder.begin()] = true;
-
-				if (!pushResult)
-				{
-					// The user start function was called, but returned false: the tree-node is not open
-					// Skip this searchable's children to safe time
-					auto nextIt = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
-					IM_ASSERT(nextIt != displayOrder.end());
-
-					for (auto descendantIt = it + 1; descendantIt != nextIt; ++descendantIt)
-					{
-						context.WasVisiblePreviousFrame[descendantIt - displayOrder.begin()] = false;
-					}
-
-					it = nextIt;
-				}
-
-				if (numItemsDisplayed >= ImGuiListClipper.DisplayEnd)
-				{
-					// So we don't process it again
-					++it;
-					break;
-				}
 			}
-		}
 
-		for (; it != displayOrder.end() && popsLeftToDo > 0; ++it)
-		{
-			const IndexT index = Output::GetIndex(*it);
-
-			if (!Output::IsEnd(*it))
+			if (clipperRow <= displayStart)
 			{
-				it = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
-				IM_ASSERT(it != displayOrder.end());
-				continue;
+				// If less than: We are before the range provided by the clipper, so normally we could skip this: but we need to know how many children a tree node can potentially display to determine
+				// if we need to display it (some of these children might be on screen, some might be open, some might closed, etc)
+				// Since we are now displaying items above the visible area, we have to set the cursor position ourselves to ensure it actually gets clipped correctly
+				// If equal to: We caught up. Reset the Y cursor, since we messed with the cursor on previous iterations
+				imguiClipper->SeekCursorForItem(clipperRow);
 			}
 
-			const DisplayCallbacks& callbacks = context.DisplayCallbacks[index];
-
-			if (callbacks.PopIndex == sNullIndex)
-			{
-				continue;
-			}
-
-			Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
-			popper.Pop();
-			popsLeftToDo--;
-		}
-	}
-	else
-	{
-		if (wantUseClipper)
-		{
-			context.WasVisiblePreviousFrame.resize(displayOrder.size());
-		}
-
-		for (auto it = displayOrder.begin(); it != displayOrder.end(); ++it)
-		{
-			const IndexT index = Output::GetIndex(*it);
-
-			const DisplayCallbacks& callbacks = context.DisplayCallbacks[index];
-
-			if (Output::IsEnd(*it))
-			{
-				if (callbacks.PopIndex != sNullIndex)
-				{
-					Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
-					popper.Pop();
-				}
-				continue;
-			}
-
-			ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+			const bool pushResult = push(index);
+			clipperRow++;
+			// The pop callback is only invoked if the push callback returned true
+			popsLeftToDo += pushResult && context.DisplayCallbacks[index].PopIndex != sNullIndex;
 
 			if (wantUseClipper)
 			{
-				context.WasVisiblePreviousFrame[it - displayOrder.begin()] = true;
+				wasVisible[i] = true;
 			}
 
-			Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.CallbackStorage.GetCallback(callbacks.PushIndex));
-			const StrView text = result.Input.StringStorage[index];
-
-			if (pusher.Push(text.data()))
+			if (!pushResult)
 			{
-				continue;
+				// The user start function was called, but returned false: the tree-node is not open
+				// Skip this searchable's children to save time
+				const size_t childrenEnd = findEnd(i);
+
+				if (wantUseClipper)
+				{
+					std::fill(wasVisible.begin() + i + 1, wasVisible.begin() + childrenEnd, false);
+				}
+				i = childrenEnd;
 			}
 
-			// The user start function was called, but returned false.
-			// We need to avoid displaying this searchable's children,
-			// and make sure we call the corresponding pop callback
-			it = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
-			IM_ASSERT(it != displayOrder.end());
+			if (clipperRow >= displayEnd)
+			{
+				// So we don't process it again
+				++i;
+				break;
+			}
+		}
+	}
+
+	// Invoke the pop callbacks of the ancestors of the last displayed item
+	for (; i != displayOrder.size() && popsLeftToDo > 0; ++i)
+	{
+		if (Output::IsEnd(displayOrder[i]))
+		{
+			popsLeftToDo -= pop(Output::GetIndex(displayOrder[i]));
+		}
+		else
+		{
+			i = findEnd(i);
 		}
 	}
 
@@ -979,9 +945,9 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 		EndHighlightZone();
 	}
 
-	if (canUseClipper)
+	if (imguiClipper != nullptr)
 	{
-		context.Clipper->ImGuiListClipper.End();
+		imguiClipper->End();
 	}
 
 	ImGui::PopID();
