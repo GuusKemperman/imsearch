@@ -1363,6 +1363,51 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 	{
 		return s2.len + 1 - 2 * (memchr(s2.str, *s1.str, s2.len) != nullptr);
 	}
+
+	// This distance only counts insertions and deletions, so it equals
+	// s1.len + s2.len - 2 * (length of the longest common subsequence).
+	// If s1 fits in 64 bits, the bit-parallel algorithm by Allison and Dix (1986),
+	// as formulated by Hyyro (2004), finds that length with a handful of operations
+	// per character of s2, instead of one step per pair of characters.
+	if (s1.len <= 64)
+	{
+		std::uint64_t* charMasks = buffers.charMasks;
+		for (i = 0; i < s1.len; i++)
+		{
+			charMasks[static_cast<unsigned char>(s1.str[i])] |= static_cast<std::uint64_t>(1) << i;
+		}
+
+		// The zero bits in the lowest s1.len bits mark where the longest
+		// common subsequence so far gains a character
+		std::uint64_t notInSubsequence = ~static_cast<std::uint64_t>(0);
+		for (i = 0; i < s2.len; i++)
+		{
+			const std::uint64_t matches = notInSubsequence & charMasks[static_cast<unsigned char>(s2.str[i])];
+			notInSubsequence = (notInSubsequence + matches) | (notInSubsequence - matches);
+		}
+
+		// Leave charMasks zeroed for the next call
+		for (i = 0; i < s1.len; i++)
+		{
+			charMasks[static_cast<unsigned char>(s1.str[i])] = 0;
+		}
+
+		std::uint64_t inSubsequence = ~notInSubsequence;
+		if (s1.len < 64)
+		{
+			inSubsequence &= (static_cast<std::uint64_t>(1) << s1.len) - 1;
+		}
+
+		IndexT subsequenceLen = 0;
+		while (inSubsequence != 0)
+		{
+			inSubsequence &= inSubsequence - 1;
+			subsequenceLen++;
+		}
+
+		return s1.len + s2.len - 2 * subsequenceLen;
+	}
+
 	s1.len++;
 	s2.len++;
 

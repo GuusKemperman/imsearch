@@ -151,6 +151,9 @@ namespace ImSearch
 	struct LevenshteinBuffers
 	{
 		std::vector<IndexT> rows{};
+
+		// For each character, a bitmask of where it occurs in the pattern.
+		std::uint64_t charMasks[256]{};
 	};
 
 	struct Output
