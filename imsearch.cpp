@@ -6,6 +6,8 @@
 #include "imgui_internal.h"
 
 #include <cstring>
+#include <iterator>
+#include <memory>
 
 namespace ImSearch
 {
@@ -20,7 +22,9 @@ namespace ImSearch
 
 	static void FindStringToAppendOnAutoComplete(const Input& input, Output& output);
 
-	static void DisplayToUser(const ImSearch::LocalContext& context, const ImSearch::Result& result);
+	static bool IsTokenChar(char c);
+
+	static void DisplayToUser(ImSearch::LocalContext& context, const ImSearch::Result& result);
 
 	static bool DoDrawnGlyphsMatch(
 		const ImDrawList& drawList,
@@ -142,25 +146,14 @@ void ImSearch::SearchBar(const char* hint)
 					return 0;
 				}
 
-				const std::vector<std::string> splitQuery = SplitTokens(capturedQuery);
+				const StrView oldLastToken = GetLastToken(capturedQuery);
 
-				if (splitQuery.empty())
+				if (oldLastToken.size() == 0)
 				{
 					return 0;
 				}
 
-				const StrView oldLastToken = splitQuery.back();
-
-				// Find the start of the last token
-				IndexT startOfLastToken = static_cast<IndexT>(capturedQuery.size() - oldLastToken.size());
-				while (startOfLastToken > 0)
-				{
-					if (StrView{ capturedQuery.data() + startOfLastToken, oldLastToken.size() } == oldLastToken)
-					{
-						break;
-					}
-					--startOfLastToken;
-				}
+				const IndexT startOfLastToken = static_cast<IndexT>(oldLastToken.data() - capturedQuery.data());
 
 				data->DeleteChars(static_cast<int>(startOfLastToken), static_cast<int>(capturedQuery.size()) - static_cast<int>(startOfLastToken));
 				data->InsertChars(static_cast<int>(startOfLastToken), newLastToken.c_str(), newLastToken.c_str() + newLastToken.size());
@@ -205,11 +198,11 @@ void ImSearch::SearchBar(const char* hint)
 		// If the preview text was not set by us,
 		// it may not 'complete' what has currently
 		// been typed. Check if this is the case.
-		const std::vector<std::string> splitQuery = SplitTokens(userQuery);
+		const StrView lastToken = GetLastToken(userQuery);
 
-		if (!splitQuery.empty())
+		if (lastToken.size() != 0)
 		{
-			StrView previewToDisplay = GetStringNeededToCompletePartial(splitQuery.back(), context.result.output.previewText);
+			StrView previewToDisplay = GetStringNeededToCompletePartial(lastToken, context.result.output.previewText);
 
 			if (previewToDisplay.size() > 0)
 			{
@@ -237,7 +230,7 @@ void ImSearch::Submit()
 	// Assumes the compiler put the vtable at the start of the struct
 	// This should work even if RTTI is disabled
 	const void* scorerBytes = &scorer;
-	std::memcpy( &context.input.scorerVTable, scorerBytes, sizeof( void* ) );
+	std::memcpy(&context.input.scorerVTable, scorerBytes, sizeof(void*));
 
 	context.input.scorerConfigHash = scorer.GetConfigurationHash();
 
@@ -250,9 +243,11 @@ void ImSearch::Submit()
 	DisplayToUser(context, lastValidResult);
 
 	context.hasSubmitted = true;
+	context.input.stringStorage.Clear();
 	context.input.entries.clear();
 	context.input.bonuses.clear();
 	context.displayCallbacks.clear();
+	context.callbackStorage.Clear();
 	IM_ASSERT(context.pushStackLevel == 0 && "There were more calls to PushSearchable than to PopSearchable");
 }
 
@@ -271,7 +266,7 @@ void ImSearch::EndSearch()
 	context.contextStack.pop();
 }
 
-bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable vTable)
+bool ImSearch::Internal::PushSearchable(PushCallback* callback, const char* name)
 {
 	LocalContext& context = GetLocalContext();
 
@@ -280,10 +275,15 @@ bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable 
 
 	if (!CanCollectSubmissions())
 	{
+		if (callback == nullptr)
+		{
+			return false;
+		}
+
 		// Invoke the callback immediately if the user
 		// is not actively searching, for performance
 		// and memory reasons.
-		const bool pushResult = Callback::InvokeAsPushSearchable(vTable, functor, name);
+		const bool pushResult = callback->Push(name);
 
 		// We only expect a call to PopSearchable if the callback returned true.
 		// So we only increment the depth if the callback returned true.
@@ -295,18 +295,23 @@ bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable 
 		return pushResult;
 	}
 
+	const IndexT currentIndex = static_cast<IndexT>(context.input.entries.size());
+
 	context.input.entries.emplace_back();
-	Searchable& searchable = context.input.entries.back();
-	searchable.text = name;
+	context.input.stringStorage.Emplace(StrView{ name });
 
-	// Note that vTable could null here, e.g. for synonyms
+	// Note that callback can be null here, e.g. for synonyms
 	context.displayCallbacks.emplace_back();
-	context.displayCallbacks.back().onDisplayStart = Callback{ functor, vTable };
 
-	const IndexT currentIndex = static_cast<IndexT>(context.input.entries.size() - static_cast<size_t>(1ull));
+	if (callback != nullptr)
+	{
+		context.displayCallbacks.back().pushIndex = context.callbackStorage.Emplace(std::move(*callback));
+	}
 
 	if (!context.pushStack.empty())
 	{
+		Searchable& searchable = context.input.entries.back();
+
 		const IndexT parentIndex = context.pushStack.top();
 		searchable.indexOfParent = parentIndex;
 
@@ -335,7 +340,7 @@ bool ImSearch::Internal::PushSearchable(const char* name, void* functor, VTable 
 
 void ImSearch::PopSearchable()
 {
-	Internal::PopSearchable(nullptr, nullptr);
+	Internal::PopSearchable(nullptr);
 }
 
 void ImSearch::PushCutoffStrength(float value)
@@ -352,7 +357,7 @@ void ImSearch::PopCutoffStrength()
 	context.cutoffStack.pop();
 }
 
-void ImSearch::Internal::PopSearchable(void* functor, VTable vTable)
+void ImSearch::Internal::PopSearchable(PopCallback* callback)
 {
 	LocalContext& context = GetLocalContext();
 
@@ -361,17 +366,21 @@ void ImSearch::Internal::PopSearchable(void* functor, VTable vTable)
 
 	if (!CanCollectSubmissions())
 	{
-		if (functor != nullptr
-			&& vTable != nullptr)
+		if (callback != nullptr)
 		{
-			Callback::InvokeAsPopSearchable(vTable, functor);
+			callback->Pop();
 		}
 
 		return;
 	}
 
 	const IndexT indexOfCurrentCategory = GetCurrentItem(context);
-	context.displayCallbacks[indexOfCurrentCategory].onDisplayEnd = Callback{ functor, vTable };
+
+	if (callback != nullptr)
+	{
+		context.displayCallbacks[indexOfCurrentCategory].popIndex = context.callbackStorage.Emplace(std::move(*callback));
+	}
+
 	context.pushStack.pop();
 }
 
@@ -409,7 +418,7 @@ void ImSearch::AddSynonym(const char* synonym)
 		return;
 	}
 
-	if (Internal::PushSearchable(synonym, nullptr, nullptr))
+	if (Internal::PushSearchable(nullptr, synonym))
 	{
 		PopSearchable();
 	}
@@ -523,11 +532,11 @@ void ImSearch::AssignInitialScores(const Input& input, ReusableBuffers& buffers)
 
 	for (IndexT i = 0; i < static_cast<IndexT>(input.entries.size()); i++)
 	{
-		const Searchable& entry = input.entries[i];
+		const StrView text = input.stringStorage[i];
 
 		ScoringData scoreData{};
-		scoreData.text = entry.text.c_str();
-		scoreData.textLen = entry.text.size();
+		scoreData.text = text.data();
+		scoreData.textLen = text.size();
 
 		float score = scorer.Score(scoreData);
 
@@ -660,14 +669,12 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 {
 	output.previewText.clear();
 
-	const std::vector<std::string> tokensInQuery = SplitTokens(input.userQuery);
+	const StrView tokenToComplete = GetLastToken(input.userQuery);
 
-	if (tokensInQuery.empty())
+	if (tokenToComplete.size() == 0)
 	{
 		return;
 	}
-
-	const StrView tokenToComplete = tokensInQuery.back();
 
 	for (const IndexT indexAndFlag : output.displayOrder)
 	{
@@ -676,10 +683,10 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 			continue;
 		}
 
-		const Searchable& searchable = input.entries[Output::GetIndex(indexAndFlag)];
-		const std::vector<std::string> tokens = SplitTokens(searchable.text);
-
-		for (const StrView token : tokens)
+		const IndexT index = Output::GetIndex(indexAndFlag);
+		const StrView text = input.stringStorage[index];
+		IndexT offset = 0;
+		for (StrView token = GetNextToken(text, offset); token.size() != 0; token = GetNextToken(text, offset))
 		{
 			if (GetStringNeededToCompletePartial(tokenToComplete, token).len != 0)
 			{
@@ -690,7 +697,7 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 	}
 }
 
-void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
+void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 {
 	const std::string& userQuery = result.input.userQuery;
 	const bool isUserSearching = !userQuery.empty();
@@ -708,19 +715,19 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 	{
 		const IndexT index = Output::GetIndex(*it);
 
-		const Searchable& searchable = result.input.entries[index];
 		const DisplayCallbacks& callbacks = context.displayCallbacks[index];
 
 		if (Output::IsEnd(*it))
 		{
-			if (callbacks.onDisplayEnd)
+			if (callbacks.popIndex != sNullIndex)
 			{
-				callbacks.onDisplayEnd();
+				Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.callbackStorage.GetCallback(callbacks.popIndex));
+				popper.Pop();
 			}
 			continue;
 		}
 
-		if (!callbacks.onDisplayStart)
+		if (callbacks.pushIndex == sNullIndex)
 		{
 			continue;
 		}
@@ -730,14 +737,17 @@ void ImSearch::DisplayToUser(const LocalContext& context, const Result& result)
 			ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 		}
 
-		if (callbacks.onDisplayStart(searchable.text.c_str()))
+		Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.callbackStorage.GetCallback(callbacks.pushIndex));
+		const StrView text = result.input.stringStorage[index];
+
+		if (pusher.Push(text.data()))
 		{
 			continue;
 		}
 
 		// The user start function was called, but returned false.
 		// We need to avoid displaying this searchable's children,
-		// and make sure we call the corresponding onDisplayEnd
+		// and make sure we call the corresponding pop callback
 		it = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
 		IM_ASSERT(it != displayOrder.end());
 	}
@@ -777,83 +787,128 @@ bool ImSearch::DoDrawnGlyphsMatch(const ImDrawList& drawList,
 // [SECTION] Definitions from imsearch_internal.h
 //-----------------------------------------------------------------------------
 
-ImSearch::Callback::Callback(void* originalFunctor, ImSearch::Internal::VTable functorVTable) :
-	vTable(functorVTable)
+ImSearch::CallbackStorage::~CallbackStorage()
 {
-	if (vTable == nullptr)
+	Clear();
+
+	if (data != nullptr)
 	{
-		return;
+		ImGui::MemFree(data);
+	}
+}
+
+void ImSearch::CallbackStorage::Clear()
+{
+	for (IndexT i = 0; i < NumOfCallbacks(); i++)
+	{
+		Internal::CallbackBase& callback = GetCallback(i);
+		callback.~CallbackBase();
 	}
 
-	int size;
-	vTable(VTableModes::GetSize, &size, nullptr);
-	userFunctor = ImGui::MemAlloc(static_cast<size_t>(size));
-	IM_ASSERT(userFunctor != nullptr);
-	vTable(VTableModes::MoveConstruct, originalFunctor, userFunctor);
+	offsets.clear();
+	size = 0;
 }
 
-ImSearch::Callback::Callback(Callback&& other) noexcept :
-	vTable(other.vTable),
-	userFunctor(other.userFunctor)
+ImSearch::Internal::CallbackBase& ImSearch::CallbackStorage::GetCallback(IndexT index)
 {
-	other.vTable = nullptr;
-	other.userFunctor = nullptr;
+	size_t offset = offsets[index];
+	Internal::CallbackBase& callback = *reinterpret_cast<Internal::CallbackBase*>(static_cast<char*>(data) + offset);
+	return callback;
 }
 
-ImSearch::Callback& ImSearch::Callback::operator=(Callback&& other) noexcept
+ImSearch::IndexT ImSearch::CallbackStorage::NumOfCallbacks() const
 {
-	if (this == &other)
+	return static_cast<IndexT>(offsets.size());
+}
+
+ImSearch::IndexT ImSearch::CallbackStorage::Emplace(Internal::CallbackBase&& callback)
+{
+	int functorSize{};
+	int functorAlignment{};
+	callback.GetSizeAndAlignment(functorSize, functorAlignment);
+
+	void* functorDest = static_cast<char*>(data) + size;
+	size_t space = capacity - size;
+
+	if (data == nullptr
+		|| std::align(functorAlignment, functorSize, functorDest, space) == nullptr)
 	{
-		return *this;
+		size_t newCapacity = capacity == 0 ? functorSize * 16 : capacity * 2;
+		GrowCapacity(newCapacity);
+		return Emplace(std::move(callback));
 	}
 
-	ClearData();
-
-	vTable = other.vTable;
-	userFunctor = other.userFunctor;
-
-	other.vTable = nullptr;
-	other.userFunctor = nullptr;
-
-	return *this;
+	IndexT ret = NumOfCallbacks();
+	offsets.push_back(static_cast<char*>(functorDest) - static_cast<char*>(data));
+	size = capacity - space + functorSize;
+	std::move(callback).MoveTo(functorDest);
+	return ret;
 }
 
-ImSearch::Callback::~Callback()
+void ImSearch::CallbackStorage::GrowCapacity(size_t newCapacity)
 {
-	ClearData();
-}
+	void* newData = ImGui::MemAlloc(newCapacity);
+	IM_ASSERT(newData != nullptr);
 
-bool ImSearch::Callback::operator()(const char* name) const
-{
-	return InvokeAsPushSearchable(vTable, userFunctor, name);
-}
-
-void ImSearch::Callback::operator()() const
-{
-	InvokeAsPopSearchable(vTable, userFunctor);
-}
-
-bool ImSearch::Callback::InvokeAsPushSearchable(ImSearch::Internal::VTable functorVTable, void* functor, const char* name)
-{
-	return functorVTable(VTableModes::Invoke, functor, const_cast<char*>(name));
-}
-
-void ImSearch::Callback::InvokeAsPopSearchable(ImSearch::Internal::VTable functorVTable, void* functor)
-{
-	functorVTable(VTableModes::Invoke, functor, nullptr);
-}
-
-void ImSearch::Callback::ClearData()
-{
-	if (userFunctor == nullptr)
+	for (IndexT i = 0; i < NumOfCallbacks(); i++)
 	{
-		return;
+		Internal::CallbackBase& callbackToMove = GetCallback(i);
+		size_t offset = offsets[i];
+		void* callbackAddress = static_cast<char*>(newData) + offset;
+		callbackToMove.MoveTo(callbackAddress);
+		callbackToMove.~CallbackBase();
 	}
 
-	vTable(VTableModes::Destruct, userFunctor, nullptr);
+	if (data != nullptr)
+	{
+		ImGui::MemFree(data);
+	}
 
-	ImGui::MemFree(userFunctor);
-	userFunctor = nullptr;
+	data = newData;
+
+	capacity = newCapacity;
+}
+
+void ImSearch::StringStorage::Emplace(StrView data)
+{
+	const size_t dataSize = data.size() + 1;
+
+	if (endIndices.empty())
+	{
+		endIndices.push_back(dataSize);
+	}
+	else
+	{
+		endIndices.push_back(endIndices.back() + dataSize);
+	}
+
+	const size_t oldBufferSize = buffer.size();
+	const size_t newBufferSize = oldBufferSize + dataSize;
+
+	buffer.resize(newBufferSize);
+	std::memcpy(buffer.data() + oldBufferSize, data.data(), dataSize - 1);
+}
+
+ImSearch::StrView ImSearch::StringStorage::operator[](const IndexT index) const
+{
+	const size_t startIndex = index == 0 ? 0 : endIndices[index - 1];
+	const size_t endIndex = endIndices[index];
+	return { &buffer[startIndex], static_cast<IndexT>(endIndex - startIndex - 1) };
+}
+
+void ImSearch::StringStorage::Clear()
+{
+	buffer.clear();
+	endIndices.clear();
+}
+
+bool ImSearch::StringStorage::operator==(const StringStorage& other) const
+{
+	// Early out if the size of either buffer does not match
+	return endIndices.size() == other.endIndices.size()
+		&& buffer.size() == other.buffer.size()
+		&& endIndices == other.endIndices
+		&& buffer == other.buffer;
 }
 
 bool ImSearch::operator==(const StrView& lhs, const StrView& rhs)
@@ -865,8 +920,7 @@ bool ImSearch::operator==(const StrView& lhs, const StrView& rhs)
 
 bool ImSearch::operator==(const Searchable& lhs, const Searchable& rhs)
 {
-	return lhs.text == rhs.text
-		&& lhs.indexOfFirstChild == rhs.indexOfFirstChild
+	return lhs.indexOfFirstChild == rhs.indexOfFirstChild
 		&& lhs.indexOfLastChild == rhs.indexOfLastChild
 		&& lhs.indexOfParent == rhs.indexOfParent
 		&& lhs.indexOfNextSibling == rhs.indexOfNextSibling;
@@ -879,6 +933,7 @@ bool ImSearch::operator==(const Input& lhs, const Input& rhs)
 		&& lhs.bonuses == rhs.bonuses
 		&& lhs.scorerVTable == rhs.scorerVTable
 		&& lhs.scorerConfigHash == rhs.scorerConfigHash
+		&& lhs.stringStorage == rhs.stringStorage
 		&& std::equal_to<float>{}(lhs.cutoffStrength, rhs.cutoffStrength); // Avoids -Wfloat-equal warning
 }
 
@@ -1114,71 +1169,67 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 void ImSearch::ImFuzzyScorer::Begin(const ScoringBeginData& beginData)
 {
 	userQuery = { beginData.userQuery, static_cast<IndexT>(beginData.userQueryLen) };
-	tokenSortedUserQuery = MakeTokenisedString(userQuery);
+	tokenizedUserQueryIdx = GetMemoizedTokenisedStringIndex(userQuery);
 }
 
 float ImSearch::ImFuzzyScorer::Score(const ScoringData& scoringData)
 {
-	std::string text = { scoringData.text, static_cast<IndexT>(scoringData.textLen) };
+	StrView text = { scoringData.text, static_cast<IndexT>(scoringData.textLen) };
+	StrView tokenizedText = stringBuffer[GetMemoizedTokenisedStringIndex(text)];
+
+	StrView tokenizedUserQuery = stringBuffer[tokenizedUserQueryIdx];
+
 	return WeightedRatio(userQuery,
-		tokenSortedUserQuery,
+		tokenizedUserQuery,
 		text,
-		GetMemoizedTokenisedString(text),
+		tokenizedText,
 		levenshteinBuffers);
 }
 
-ImSearch::StrView ImSearch::ImFuzzyScorer::GetMemoizedTokenisedString(const std::string& original)
+ImSearch::IndexT ImSearch::ImFuzzyScorer::GetMemoizedTokenisedStringIndex(StrView original)
 {
-	auto it = cachedTokenizedStrings.find(original);
-
-	if (it == cachedTokenizedStrings.end())
+	ImU64 hash = 14695981039346656037ULL;
+	for (char c : original)
 	{
-		it = cachedTokenizedStrings.emplace(original, MakeTokenisedString(original)).first;
+		hash ^= static_cast<unsigned char>(c);
+		hash *= 1099511628211ULL;
+	}
+
+	auto it = stringHashToTokenizedStringIdx.find(hash);
+
+	if (it == stringHashToTokenizedStringIdx.end())
+	{
+		IndexT idx = MakeTokenisedString(original, stringBuffer);
+		// Note we only check the hash, we don't store the original string.
+		// This leads to incorrect behaviour if there is a hash collision, but
+		// is incredibly rare to happen in practice: 
+		// (1 in 3.7 billion chance at 100k entries, 1 in 37 million at 1M entries)
+		// This could lead to scoring being slightly wrong 
+		it = stringHashToTokenizedStringIdx.emplace(hash, idx).first;
 	}
 
 	return it->second;
 }
 
-std::vector<std::string> ImSearch::SplitTokens(StrView s)
+bool ImSearch::IsTokenChar(char c)
 {
-	std::vector<std::string> tokens{};
-	std::string current{};
-	for (char c : s)
-	{
-		if (std::isalnum(static_cast<unsigned char>(c)))
-		{
-			current += c;
-			continue;
-		}
-
-		if (!current.empty())
-		{
-			tokens.push_back(std::move(current));
-			current.clear();
-		}
-	}
-
-	if (!current.empty())
-	{
-		tokens.push_back(std::move(current));
-	}
-	return tokens;
+	return std::isalnum(static_cast<unsigned char>(c)) != 0;
 }
 
-std::string ImSearch::Join(const std::vector<std::string>& tokens)
+ImSearch::StrView ImSearch::GetLastToken(StrView s)
 {
-	if (tokens.empty())
-	{
-		return {};
-	}
+	using ReverseIt = std::reverse_iterator<const char*>;
+	const ReverseIt tokenEnd = std::find_if(ReverseIt(s.end()), ReverseIt(s.begin()), IsTokenChar);
+	const ReverseIt tokenStart = std::find_if_not(tokenEnd, ReverseIt(s.begin()), IsTokenChar);
+	return { tokenStart.base(), static_cast<IndexT>(tokenEnd.base() - tokenStart.base()) };
+}
 
-	std::string res = tokens[0];
-	for (size_t i = 1; i < tokens.size(); i++)
-	{
-		res += ' ';
-		res += tokens[i];
-	}
-	return res;
+ImSearch::StrView ImSearch::GetNextToken(StrView s, IndexT& offset)
+{
+	const char* tokenStart = std::find_if(s.begin() + offset, s.end(), IsTokenChar);
+	const char* tokenEnd = std::find_if_not(tokenStart, s.end(), IsTokenChar);
+	offset = static_cast<IndexT>(tokenEnd - s.begin());
+	return { tokenStart, static_cast<IndexT>(tokenEnd - tokenStart) };
 }
 
 ImSearch::StrView ImSearch::GetStringNeededToCompletePartial(StrView partial, StrView complete)
@@ -1196,18 +1247,71 @@ ImSearch::StrView ImSearch::GetStringNeededToCompletePartial(StrView partial, St
 	return { complete.data() + partial.size(), complete.size() - partial.size() };
 }
 
-std::string ImSearch::MakeTokenisedString(StrView original)
+ImSearch::IndexT ImSearch::MakeTokenisedString(StrView original, StringStorage& storage)
 {
-	std::vector<std::string> targetTokens = SplitTokens(original);
-	std::sort(targetTokens.begin(), targetTokens.end());
-	std::string processedTarget = Join(targetTokens);
+	// This function doesn't have the best readability, but it avoids heap allocating as much as possible. Sorry dear reader!
 
-	for (char& c : processedTarget)
+	const auto getMutableStrFromBuffer = [&storage](IndexT index) { return const_cast<char*>(storage[index].data()); };
+
+	// Reserve the space for the result. The tokenised string is never
+	// longer than the original, so the original always fits. We shrink
+	// it to the actual size at the end.
+	const IndexT resultIndex = storage.NumOfStrings();
+	storage.Emplace(original);
+
+	// Put the tokens above the result in the storage
+	IndexT offset = 0;
+	for (StrView originalToken = GetNextToken(original, offset); originalToken.size() != 0; originalToken = GetNextToken(original, offset))
 	{
-		c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+		const IndexT tokenIdx = storage.NumOfStrings();
+		storage.Emplace(originalToken);
+
+		char* token = getMutableStrFromBuffer(tokenIdx);
+		std::transform(token, token + originalToken.size(), token,
+			[](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+	}
+	const IndexT endTokenIndex = storage.NumOfStrings();
+
+	// Sort the tokens. To avoid allocating, we temporarily
+	// append the token indices to endIndices and sort those.
+	for (IndexT tokenIndex = resultIndex + 1; tokenIndex < endTokenIndex; tokenIndex++)
+	{
+		storage.endIndices.push_back(tokenIndex);
 	}
 
-	return processedTarget;
+	const auto sortedTokensBegin = storage.endIndices.begin() + endTokenIndex;
+	const auto sortedTokensEnd = storage.endIndices.end();
+	std::sort(sortedTokensBegin, sortedTokensEnd,
+		[&](size_t lhs, size_t rhs)
+		{
+			const StrView lhsToken = storage[static_cast<IndexT>(lhs)];
+			const StrView rhsToken = storage[static_cast<IndexT>(rhs)];
+			return std::lexicographical_compare(lhsToken.begin(), lhsToken.end(), rhsToken.begin(), rhsToken.end());
+		});
+
+	// Join the sorted tokens in the reserved space
+	char* result = getMutableStrFromBuffer(resultIndex);
+	for (auto it = sortedTokensBegin; it != sortedTokensEnd; ++it)
+	{
+		if (it != sortedTokensBegin)
+		{
+			*result++ = ' ';
+		}
+
+		const StrView token = storage[static_cast<IndexT>(*it)];
+		std::memcpy(result, token.data(), token.size());
+		result += token.size();
+	}
+
+	// Shrink the result to its actual size, and the storage
+	// so we don't store the temporary tokens anymore
+	*result = '\0';
+	const size_t resultEnd = static_cast<size_t>(result - storage.buffer.data()) + 1;
+	storage.endIndices[resultIndex] = resultEnd;
+	storage.endIndices.resize(resultIndex + 1);
+	storage.buffer.resize(resultEnd);
+
+	return resultIndex;
 }
 
 // This file has been altered to better fit ImSearch.
@@ -1259,6 +1363,51 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 	{
 		return s2.len + 1 - 2 * (memchr(s2.str, *s1.str, s2.len) != nullptr);
 	}
+
+	// This distance only counts insertions and deletions, so it equals
+	// s1.len + s2.len - 2 * (length of the longest common subsequence).
+	// If s1 fits in 64 bits, the bit-parallel algorithm by Allison and Dix (1986),
+	// as formulated by Hyyro (2004), finds that length with a handful of operations
+	// per character of s2, instead of one step per pair of characters.
+	if (s1.len <= 64)
+	{
+		std::uint64_t* charMasks = buffers.charMasks;
+		for (i = 0; i < s1.len; i++)
+		{
+			charMasks[static_cast<unsigned char>(s1.str[i])] |= static_cast<std::uint64_t>(1) << i;
+		}
+
+		// The zero bits in the lowest s1.len bits mark where the longest
+		// common subsequence so far gains a character
+		std::uint64_t notInSubsequence = ~static_cast<std::uint64_t>(0);
+		for (i = 0; i < s2.len; i++)
+		{
+			const std::uint64_t matches = notInSubsequence & charMasks[static_cast<unsigned char>(s2.str[i])];
+			notInSubsequence = (notInSubsequence + matches) | (notInSubsequence - matches);
+		}
+
+		// Leave charMasks zeroed for the next call
+		for (i = 0; i < s1.len; i++)
+		{
+			charMasks[static_cast<unsigned char>(s1.str[i])] = 0;
+		}
+
+		std::uint64_t inSubsequence = ~notInSubsequence;
+		if (s1.len < 64)
+		{
+			inSubsequence &= (static_cast<std::uint64_t>(1) << s1.len) - 1;
+		}
+
+		IndexT subsequenceLen = 0;
+		while (inSubsequence != 0)
+		{
+			inSubsequence &= inSubsequence - 1;
+			subsequenceLen++;
+		}
+
+		return s1.len + s2.len - 2 * subsequenceLen;
+	}
+
 	s1.len++;
 	s2.len++;
 

@@ -1,0 +1,14 @@
+# Ignore everything, then include only the files that belong to the repo.
+*
+!*/
+
+!/.gitignore
+!/LICENSE
+!/README.md
+!/imsearch.cpp
+!/imsearch.h
+!/imsearch_demo.cpp
+!/imsearch_internal.h
+!/.github/CMakeLists.txt
+!/.github/example_imsearch.cpp
+!/.github/workflows/build.yml

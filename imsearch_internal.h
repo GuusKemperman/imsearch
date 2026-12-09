@@ -15,6 +15,7 @@
 #include <functional>
 #include <unordered_map>
 #include <limits>
+#include <cstring>
 
 namespace ImSearch
 {
@@ -36,79 +37,90 @@ namespace ImSearch
 	struct StrView
 	{
 		StrView() = default;
+
 		StrView(const std::string& string) :
 			str(string.data()),
-			len(static_cast<IndexT>(string.size())) {}
+			len(static_cast<IndexT>(string.size()))
+		{}
+
+		StrView(const char* data) :
+			str(data),
+			len(static_cast<IndexT>(std::strlen(data)))
+		{}
+
 		StrView(const char* data, IndexT size) :
 			str(data),
-			len(size) {}
+			len(size)
+		{}
 
 		const char* begin() const { return str; }
 		const char* end() const { return str + len; }
 		const char* data() const { return str; }
 		IndexT size() const { return len; }
 
-		const char& operator[](IndexT i) const { IM_ASSERT(i < len); return str[i]; }
+		const char& operator[](IndexT i) const
+		{
+			IM_ASSERT(i < len);
+			return str[i];
+		}
 
 		const char* str{};
 		IndexT len{};
 	};
 
-	// Here is why we are using VTables instead of just std::function:
-	// std::function's SBO optimisation means it might consume
-	// more memory than needed if the user has not captured anything,
-	// and if the user is capturing more than fits in the SBO storage,
-	// performance tanks due to the many heap allocations. Now,
-	// the Callback is slower than using std::function, it makes
-	// the implementation and API slightly more complicated, BUT, if we
-	// were to release with std::function in the public API, I would not
-	// be able to get rid of std::function without breaking forward
-	// compatibility in the future. By keeping the concept of how functors
-	// are stored abstracted away in the backend, it can be optimised in
-	// the future without breaking API.
-	struct Callback
+	// Specialized storage for storing type-erased callbacks
+	// Something like std::function would be simpler, but this over-uses memory if the small buffer turns out 
+	// to be too big, or a massive performance tank if the SBO buffer is too small.
+	// Instead, allocate all the callbacks contiguously into CallbackStorage.
+	struct CallbackStorage
 	{
-		Callback() = default;
+		CallbackStorage() = default;
+		CallbackStorage(const CallbackStorage&) = delete;
+		CallbackStorage(CallbackStorage&& other) = delete;
 
-		Callback(void* originalFunctor, ImSearch::Internal::VTable functorVTable);
+		CallbackStorage& operator=(const CallbackStorage&) = delete;
+		CallbackStorage& operator=(CallbackStorage&& other) = delete;
 
-		Callback(const Callback&) = delete;
-		Callback(Callback&& other) noexcept;
+		~CallbackStorage();
 
-		Callback& operator=(const Callback&) = delete;
-		Callback& operator=(Callback&& other) noexcept;
+		void Clear();
 
-		~Callback();
+		Internal::CallbackBase& GetCallback(IndexT index);
 
-		operator bool() const { return userFunctor != nullptr; }
+		IndexT NumOfCallbacks() const;
 
-		// PushSearchable
-		bool operator()(const char* name) const;
+		IndexT Emplace(Internal::CallbackBase&& callback);
 
-		// PopSearchable
-		void operator()() const;
+		void GrowCapacity(size_t newCapacity);
 
-		static bool InvokeAsPushSearchable(ImSearch::Internal::VTable functorVTable, void* functor, const char* name);
-		static void InvokeAsPopSearchable(ImSearch::Internal::VTable functorVTable, void* functor);
+		void* data{};
+		size_t capacity{};
+		size_t size{};
 
-		void ClearData();
+		std::vector<size_t> offsets{};
+	};
 
-		enum VTableModes
+	struct StringStorage
+	{
+		void Emplace(StrView data);
+
+		StrView operator[](IndexT index) const;
+
+		void Clear();
+
+		bool operator==(const StringStorage& other) const;
+
+		IndexT NumOfStrings() const
 		{
-			Invoke = 0,
-			MoveConstruct = 1,
-			Destruct = 2,
-			GetSize = 3
-		};
+			return static_cast<IndexT>(endIndices.size());
+		}
 
-		Internal::VTable vTable{};
-		void* userFunctor{};
+		std::vector<char> buffer{};
+		std::vector<size_t> endIndices{};
 	};
 
 	struct Searchable
 	{
-		std::string text{};
-
 		IndexT indexOfFirstChild = sNullIndex;
 		IndexT indexOfLastChild = sNullIndex;
 		IndexT indexOfParent = sNullIndex;
@@ -117,10 +129,15 @@ namespace ImSearch
 
 	struct Input
 	{
+		StringStorage stringStorage{};
+
 		std::vector<Searchable> entries{};
 		std::vector<float> bonuses{};
+
 		std::string userQuery{};
+
 		float cutoffStrength = sDefaultCutoffStrength;
+
 		const void* scorerVTable{};
 		size_t scorerConfigHash{};
 	};
@@ -134,6 +151,9 @@ namespace ImSearch
 	struct LevenshteinBuffers
 	{
 		std::vector<IndexT> rows{};
+
+		// For each character, a bitmask of where it occurs in the pattern.
+		std::uint64_t charMasks[256]{};
 	};
 
 	struct Output
@@ -156,14 +176,16 @@ namespace ImSearch
 
 	struct DisplayCallbacks
 	{
-		Callback onDisplayStart{};
-		Callback onDisplayEnd{};
+		IndexT pushIndex = sNullIndex;
+		IndexT popIndex = sNullIndex;
 	};
 
 	struct LocalContext
 	{
 		ImSearchFlags flags{};
 		Input input{};
+
+		CallbackStorage callbackStorage{};
 
 		std::vector<DisplayCallbacks> displayCallbacks{};
 		std::stack<IndexT> pushStack{};
@@ -189,11 +211,12 @@ namespace ImSearch
 		IMSEARCH_API float Score(const ScoringData& scoringData) override;
 
 	private:
-		StrView GetMemoizedTokenisedString(const std::string& original);
+		IndexT GetMemoizedTokenisedStringIndex(StrView original);
 
-		std::unordered_map<std::string, std::string> cachedTokenizedStrings{};
+		StringStorage stringBuffer{};
+		std::unordered_map<ImU64, IndexT> stringHashToTokenizedStringIdx{};
 		LevenshteinBuffers levenshteinBuffers{};
-		std::string tokenSortedUserQuery{};
+		IndexT tokenizedUserQueryIdx{};
 		StrView userQuery{};
 	};
 
@@ -263,13 +286,13 @@ namespace ImSearch
 	// [SECTION] Fuzzy Searching & String Functions
 	//-----------------------------------------------------------------------------
 
-	IMSEARCH_API std::vector<std::string> SplitTokens(StrView s);
+	IMSEARCH_API StrView GetLastToken(StrView s);
 
-	IMSEARCH_API std::string Join(const std::vector<std::string>& tokens);
+	IMSEARCH_API StrView GetNextToken(StrView s, IndexT& offset);
 
 	IMSEARCH_API StrView GetStringNeededToCompletePartial(StrView partial, StrView complete);
 
-	IMSEARCH_API std::string MakeTokenisedString(StrView original);
+	IMSEARCH_API IndexT MakeTokenisedString(StrView original, StringStorage& storage);
 
 	IMSEARCH_API IndexT LevenshteinDistance(StrView s1, StrView s2, LevenshteinBuffers& buffers);
 
