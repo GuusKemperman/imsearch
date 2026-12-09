@@ -121,7 +121,11 @@ namespace ImSearch
 
 	struct Searchable
 	{
+		static constexpr IndexT sSynonymFlag = sNullIndex - 1;
+
 		IndexT IndexOfFirstChild = sNullIndex;
+		// IndexOfLastChild will be equal to sSynonymFlag if this is a synonym.
+		// This saves some bytes, and is safe because synonyms dont have children
 		IndexT IndexOfLastChild = sNullIndex;
 		IndexT IndexOfParent = sNullIndex;
 		IndexT IndexOfNextSibling = sNullIndex;
@@ -270,7 +274,8 @@ namespace ImSearch
 	// [SECTION] Future API candidates
 	//-----------------------------------------------------------------------------
 
-	IMSEARCH_API int GetNumItemsFilteredOut();
+	// Returns 0 if the user is not currently searching for anything
+	IMSEARCH_API int GetNumMatchingItems();
 
 	IMSEARCH_API float GetCutoffStrength();
 

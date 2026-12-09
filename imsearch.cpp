@@ -300,12 +300,17 @@ bool ImSearch::Internal::PushSearchable(PushCallback* callback, const char* name
 	context.Input.Entries.emplace_back();
 	context.Input.StringStorage.Emplace(StrView{ name });
 
-	// Note that callback can be null here, e.g. for synonyms
 	context.DisplayCallbacks.emplace_back();
 
+	// Note that callback is only null here if this is a synonym
 	if (callback != nullptr)
 	{
 		context.DisplayCallbacks.back().PushIndex = context.CallbackStorage.Emplace(std::move(*callback));
+	}
+	else
+	{
+		Searchable& searchable = context.Input.Entries.back();
+		searchable.IndexOfLastChild = Searchable::sSynonymFlag;
 	}
 
 	if (!context.PushStack.empty())
@@ -637,11 +642,16 @@ void ImSearch::AppendToDisplayOrder(const Input& input,
 	{
 		IndexT searchableIndex = buffers.TempIndices[indexInIndicesBuffer];
 
-		const IndexT nextStartInIndicesBuffer = static_cast<IndexT>(buffers.TempIndices.size());
+		const Searchable& searchable = input.Entries[searchableIndex];
+		if (searchable.IndexOfLastChild == Searchable::sSynonymFlag)
+		{
+			// Synonyms are invisible and have no children, skip
+			continue;
+		}
 
+		const IndexT nextStartInIndicesBuffer = static_cast<IndexT>(buffers.TempIndices.size());
 		output.DisplayOrder.emplace_back(searchableIndex);
 
-		const Searchable& searchable = input.Entries[searchableIndex];
 		for (IndexT childIndex = searchable.IndexOfFirstChild;
 			childIndex != sNullIndex;
 			childIndex = input.Entries[childIndex].IndexOfNextSibling)
@@ -729,11 +739,6 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 				Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
 				popper.Pop();
 			}
-			continue;
-		}
-
-		if (callbacks.PushIndex == sNullIndex)
-		{
 			continue;
 		}
 
@@ -999,21 +1004,11 @@ size_t ImSearch::GetDisplayOrderEntry(size_t index)
 	return displayOrder[index];
 }
 
-int ImSearch::GetNumItemsFilteredOut()
+int ImSearch::GetNumMatchingItems()
 {
 	const LocalContext& context = GetLocalContext();
-	const auto& displayOrder = context.Result.Output.DisplayOrder;
-
-	int numInDisplayOrder{};
-
-	for (IndexT flagAndIndex : displayOrder)
-	{
-		numInDisplayOrder += !Output::IsEnd(flagAndIndex);
-	}
-	const int numSubmitted = static_cast<int>(context.Result.Input.Entries.size());
-	IM_ASSERT(numInDisplayOrder <= numSubmitted);
-
-	return numSubmitted - numInDisplayOrder;
+	// Divide by two, since every push has a matching pop
+	return static_cast<int>(context.Result.Output.DisplayOrder.size() / 2);
 }
 
 float ImSearch::GetCutoffStrength()
