@@ -343,6 +343,62 @@ namespace ImSearch
 	IMSEARCH_API void PopScorer(int count = 1);
 
 	//-----------------------------------------------------------------------------
+	// [SECTION] List Clippers
+	//-----------------------------------------------------------------------------
+
+	// Works like ImGuiListClipper. When the user is not searching, only the visible
+	// items have to be submitted. When the user is searching, every item is submitted,
+	// because ImSearch needs their text to find the best matches, but only the callbacks
+	// of the visible results are invoked.
+	//
+	// Use it between BeginSearch and EndSearch, inside the window that should be clipped.
+	// The clipper submits the results for you, so it must be the last thing submitting
+	// searchables before EndSearch, and there can only be one clipper per search.
+	//
+	//	if (ImSearch::BeginSearch())
+	//	{
+	//		ImSearch::SearchBar();
+	//
+	//		if (ImGui::BeginChild("Submissions", {}, ImGuiChildFlags_Borders))
+	//		{
+	//			ImSearch::ImSearchListClipper clipper{};
+	//			clipper.Begin(1000);
+	//
+	//			while (clipper.Step())
+	//			{
+	//				for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+	//				{
+	//					ImSearch::SearchableItem(names[i],
+	//						[](const char* str)
+	//						{
+	//							ImGui::Selectable(str);
+	//						});
+	//				}
+	//			}
+	//		} ImGui::EndChild();
+	//
+	//		ImSearch::EndSearch();
+	//	}
+	struct ImSearchListClipper
+	{
+		int DisplayStart{};
+		int DisplayEnd{};
+
+		int ItemsCount{};
+		ImGuiListClipper ImGuiListClipper{}; // Internal
+
+		// Must be called between BeginSearch and EndSearch, before Submit.
+		IMSEARCH_API void Begin(int items_count, float items_height = -1.0f);
+
+		// Submits the results, see Submit. Automatically called on the last call of Step() that returns false,
+		// so you only need to call it yourself if you stop calling Step() early. Calling it again does nothing.
+		IMSEARCH_API void End();
+
+		// Call until it returns false. The DisplayStart/DisplayEnd fields will be set and you can process/draw those items.
+		IMSEARCH_API bool Step();
+	};
+
+	//-----------------------------------------------------------------------------
 	// [SECTION] Demo
 	//-----------------------------------------------------------------------------
 

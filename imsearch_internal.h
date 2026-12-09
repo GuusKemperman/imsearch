@@ -203,6 +203,11 @@ namespace ImSearch
 
 		ImSearch::Result Result{};
 		bool HasSubmitted{};
+		bool IsCollectingAllSubmissions{};
+
+		ImSearchListClipper* Clipper{};
+		// Populated if Clipper is set. Used for clipping in combination with a tree-node like structure
+		std::vector<bool> WasVisiblePreviousFrame{};
 	};
 
 	struct ScoringBeginData;
@@ -256,7 +261,7 @@ namespace ImSearch
 	IMSEARCH_API IndexT GetCurrentItem(LocalContext& context);
 
 	// Is the context currently collecting submissions?
-	// ImSearch does not store anything the programm is submitting if the user
+	// ImSearch does not store anything the program is submitting if the user
 	// is not actively searching, for performance and memory reasons.
 	IMSEARCH_API bool CanCollectSubmissions();
 

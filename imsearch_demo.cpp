@@ -29,6 +29,11 @@ namespace
 	size_t Rand(size_t& seed);
 	const char* GetRandomString(size_t& seed, std::string& str);
 
+	// Always returns the same string for the same index, unlike GetRandomString,
+	// which depends on how many strings were generated before it. A clipper skips
+	// items, so the items it does display cannot depend on the ones it skipped.
+	const char* GetStringForIndex(size_t index, std::string& str);
+
 	void HelpMarker(const char* desc);
 
 	bool ImSearchDemo_TreeNode(const char* name);
@@ -313,6 +318,82 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 			} ImGui::EndChild();
 
 			ImGui::PopStyleColor();
+			ImSearch::EndSearch();
+		}
+
+		ImGui::TreePop();
+	}
+
+	if (ImGui::TreeNode("List clipper"))
+	{
+		HelpMarker("ImSearchListClipper works like ImGuiListClipper. When the user is not searching, "
+			"only the visible items are submitted.\n\n"
+			"When the user is searching, every item is submitted, because ImSearch needs their text "
+			"to find the best matches, but only the callbacks of the visible results are invoked.");
+
+		if (ImSearch::BeginSearch())
+		{
+			ImSearch::SearchBar();
+
+			if (ImGui::BeginChild("Submissions", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 15.0f), ImGuiChildFlags_Borders))
+			{
+				// Begin the clipper inside the window that will be clipped.
+				ImSearch::ImSearchListClipper clipper{};
+				clipper.Begin(10000);
+
+				// The last call to Step submits the results, so there
+				// is no need to call Submit or clipper.End yourself.
+				while (clipper.Step())
+				{
+					for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+					{
+						ImSearch::SearchableItem(GetStringForIndex(static_cast<size_t>(i), randStr),
+							[](const char* str)
+							{
+								ImGui::Selectable(str);
+							});
+					}
+				}
+			} ImGui::EndChild();
+
+			ImSearch::EndSearch();
+		}
+
+		ImGui::TreePop();
+	}
+
+	if (ImGui::TreeNode("Tree with list clipper"))
+	{
+		HelpMarker("ImSearchListClipper can also clip tree nodes. "
+			"Each node here is one item for the clipper.");
+
+		if (ImSearch::BeginSearch())
+		{
+			ImSearch::SearchBar();
+
+			if (ImGui::BeginChild("Submissions", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 15.0f), ImGuiChildFlags_Borders))
+			{
+				constexpr int numLeavesPerNode = 5;
+
+				ImSearch::ImSearchListClipper clipper{};
+				clipper.Begin(1000);
+
+				while (clipper.Step())
+				{
+					for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+					{
+						if (ImSearchDemo_TreeNode(GetStringForIndex(static_cast<size_t>(i), randStr)))
+						{
+							for (int j = 0; j < numLeavesPerNode; j++)
+							{
+								ImSearchDemo_TreeLeaf(GetStringForIndex(static_cast<size_t>(i * numLeavesPerNode + j + 1000), randStr));
+							}
+							ImSearchDemo_TreePop();
+						}
+					}
+				}
+			} ImGui::EndChild();
+
 			ImSearch::EndSearch();
 		}
 
@@ -1114,6 +1195,19 @@ namespace
 	{
 		const char* adjective = adjectives[Rand(seed) % adjectives.size()];
 		const char* noun = nouns[Rand(seed) % nouns.size()];
+
+		str.clear();
+		str.append(adjective);
+		str.push_back(' ');
+		str.append(noun);
+
+		return str.c_str();
+	}
+
+	const char* GetStringForIndex(size_t index, std::string& str)
+	{
+		const char* adjective = adjectives[index % adjectives.size()];
+		const char* noun = nouns[(index / adjectives.size()) % nouns.size()];
 
 		str.clear();
 		str.append(adjective);

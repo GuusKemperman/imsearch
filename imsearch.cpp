@@ -99,7 +99,9 @@ bool ImSearch::BeginSearch(ImSearchFlags flags)
 	context.ContextStack.emplace(localContext);
 
 	localContext.HasSubmitted = false;
+	localContext.IsCollectingAllSubmissions = !localContext.Input.UserQuery.empty();
 	localContext.Flags = flags;
+	localContext.Clipper = nullptr;
 
 	return true;
 }
@@ -221,6 +223,8 @@ void ImSearch::SearchBar(const char* hint)
 void ImSearch::Submit()
 {
 	LocalContext& context = GetLocalContext();
+	// (Note that ImSearchListClipper calls Submit for you)
+	IM_ASSERT(!context.HasSubmitted && "Submit was already called for this search.");
 	Result& lastValidResult = context.Result;
 
 	context.Input.CutoffStrength = GetCutoffStrength();
@@ -236,6 +240,7 @@ void ImSearch::Submit()
 
 	if (!(lastValidResult.Input == context.Input))
 	{
+		context.WasVisiblePreviousFrame.clear();
 		lastValidResult.Input = context.Input;
 		BringResultUpToDate(lastValidResult);
 	}
@@ -254,6 +259,7 @@ void ImSearch::Submit()
 void ImSearch::EndSearch()
 {
 	LocalContext& localContext = GetLocalContext();
+	IM_ASSERT(localContext.Clipper == nullptr && "ImSearchListClipper::End was not called. Call Step until it returns false, or call End yourself");
 
 	if (!localContext.HasSubmitted)
 	{
@@ -506,6 +512,71 @@ void ImSearch::PopScorer(int count)
 	}
 }
 
+void ImSearch::ImSearchListClipper::Begin(int items_count, float items_height)
+{
+	LocalContext& context = GetLocalContext();
+	IM_ASSERT(!context.HasSubmitted && "ImSearchListClipper::Begin must be called before Submit");
+	IM_ASSERT(context.Clipper == nullptr && "There can only be one ImSearchListClipper per search");
+
+	context.Clipper = this;
+	ItemsCount = items_count;
+	DisplayStart = 0;
+	DisplayEnd = 0;
+
+	// If we are not searching, just use the regular behaviour
+	if (!CanCollectSubmissions())
+	{
+		ImGuiListClipper.Begin(items_count, items_height);
+	}
+}
+
+void ImSearch::ImSearchListClipper::End()
+{
+	LocalContext& context = GetLocalContext();
+
+	// Already ended by the last call to Step
+	if (context.Clipper != this)
+	{
+		return;
+	}
+
+	if (!CanCollectSubmissions())
+	{
+		ImGuiListClipper.End();
+	}
+
+	// The results are displayed during Submit, which needs the clipper
+	Submit();
+	context.Clipper = nullptr;
+}
+
+bool ImSearch::ImSearchListClipper::Step()
+{
+	bool result{};
+
+	if (CanCollectSubmissions())
+	{
+		// Every callback is submitted if the user is searching, because we need to know the 'text'
+		// But note that we do not call the callbacks for these items, so it's still a performance gain
+		// to use a clipper.
+		DisplayStart = std::exchange(DisplayEnd, ItemsCount);
+		result = DisplayStart < DisplayEnd;
+	}
+	else
+	{
+		result = ImGuiListClipper.Step();
+		DisplayStart = ImGuiListClipper.DisplayStart;
+		DisplayEnd = ImGuiListClipper.DisplayEnd;
+	}
+
+	if (!result)
+	{
+		End();
+	}
+
+	return result;
+}
+
 //-----------------------------------------------------------------------------
 // [SECTION] Definitions from static functions
 //-----------------------------------------------------------------------------
@@ -714,57 +785,203 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 
 void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 {
-	const std::string& userQuery = result.Input.UserQuery;
-	const bool isUserSearching = !userQuery.empty();
-	ImGui::PushID(isUserSearching);
+	if (!CanCollectSubmissions())
+	{
+		// Callbacks were invoked immediately, no work here
+		return;
+	}
 
+	const std::string& userQuery = result.Input.UserQuery;
 	const std::vector<IndexT>& displayOrder = result.Output.DisplayOrder;
 
-	const bool hasHighlighting = isUserSearching && (context.Flags & ImSearchFlags_NoTextHighlighting) == 0;
+	// Push a separate ID, so that the open/close state of nodes
+	// can differ depending on whether we are searching or not
+	ImGui::PushID(0xBadA55);
+
+	const bool wantUseClipper = context.Clipper != nullptr;
+	const bool canUseClipper = wantUseClipper && !context.WasVisiblePreviousFrame.empty();
+	if (canUseClipper)
+	{
+		int numVisibleItems = static_cast<int>(std::count(context.WasVisiblePreviousFrame.begin(), context.WasVisiblePreviousFrame.end(), true));
+		context.Clipper->ImGuiListClipper.Begin(numVisibleItems);
+	}
+
+	const bool hasHighlighting = (context.Flags & ImSearchFlags_NoTextHighlighting) == 0;
 	if (hasHighlighting)
 	{
 		BeginHighlightZone(userQuery.c_str());
 	}
 
-	for (auto it = displayOrder.begin(); it != displayOrder.end(); ++it)
+	if (canUseClipper)
 	{
-		const IndexT index = Output::GetIndex(*it);
+		ImGuiListClipper& ImGuiListClipper = context.Clipper->ImGuiListClipper;
 
-		const DisplayCallbacks& callbacks = context.DisplayCallbacks[index];
+		auto it = displayOrder.begin();
+		int numItemsDisplayed = 0;
+		int popsLeftToDo = 0;
 
-		if (Output::IsEnd(*it))
+		while (ImGuiListClipper.Step())
 		{
-			if (callbacks.PopIndex != sNullIndex)
+			for (; it != displayOrder.end(); ++it)
 			{
-				Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
-				popper.Pop();
+				const IndexT index = Output::GetIndex(*it);
+
+				const DisplayCallbacks& callbacks = context.DisplayCallbacks[index];
+
+				if (Output::IsEnd(*it))
+				{
+					if (callbacks.PopIndex != sNullIndex)
+					{
+						Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
+						popper.Pop();
+						popsLeftToDo--;
+					}
+					continue;
+				}
+
+				if (numItemsDisplayed < ImGuiListClipper.DisplayStart)
+				{
+					// Determine if any of our descendants would be visible, in which case we cannot clip this item
+					auto childrenBegin = it + 1;
+					auto childrenEnd = std::find(childrenBegin, displayOrder.end(), index | Output::sDisplayEndFlag);
+					IM_ASSERT(childrenEnd != displayOrder.end());
+
+					auto beginIdx = it - displayOrder.begin();
+					auto endIdx = childrenEnd - displayOrder.begin();
+
+					int numVisibleBecauseOfThisOne = static_cast<int>(std::count(context.WasVisiblePreviousFrame.begin() + beginIdx, context.WasVisiblePreviousFrame.begin() + endIdx, true));
+
+					if (numItemsDisplayed + numVisibleBecauseOfThisOne <= ImGuiListClipper.DisplayStart)
+					{
+						// None or our descendants can reach us, skip all of them
+						it = childrenEnd;
+						numItemsDisplayed += numVisibleBecauseOfThisOne;
+						continue;
+					}
+				}
+
+				if (numItemsDisplayed <= ImGuiListClipper.DisplayStart)
+				{
+					// If less than: We are before the range provided by the clipper, so normally we could skip this: but we need to know how many children a tree node can potentially display to determine
+					// if we need to display it (some of these children might be on screen, some might be open, some might closed, etc)
+					// Since we are now displaying items above the visible area, we have to set the cursor position ourselves to ensure it actually gets clipped correctly
+					// If equal to: We caught up. Reset the Y cursor, since we messed with the cursor on previous iterations
+					ImGuiListClipper.SeekCursorForItem(numItemsDisplayed);
+				}
+
+				ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+
+				Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.CallbackStorage.GetCallback(callbacks.PushIndex));
+				const StrView text = result.Input.StringStorage[index];
+
+				const bool pushResult = pusher.Push(text.data());
+				numItemsDisplayed++;
+				// The pop callback is only invoked if the push callback returned true
+				popsLeftToDo += pushResult && callbacks.PopIndex != sNullIndex;
+				
+				context.WasVisiblePreviousFrame[it - displayOrder.begin()] = true;
+
+				if (!pushResult)
+				{
+					// The user start function was called, but returned false: the tree-node is not open
+					// Skip this searchable's children to safe time
+					auto nextIt = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
+					IM_ASSERT(nextIt != displayOrder.end());
+
+					for (auto descendantIt = it + 1; descendantIt != nextIt; ++descendantIt)
+					{
+						context.WasVisiblePreviousFrame[descendantIt - displayOrder.begin()] = false;
+					}
+
+					it = nextIt;
+				}
+
+				if (numItemsDisplayed >= ImGuiListClipper.DisplayEnd)
+				{
+					// So we don't process it again
+					++it;
+					break;
+				}
 			}
-			continue;
 		}
 
-		if (isUserSearching)
+		for (; it != displayOrder.end() && popsLeftToDo > 0; ++it)
 		{
+			const IndexT index = Output::GetIndex(*it);
+
+			if (!Output::IsEnd(*it))
+			{
+				it = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
+				IM_ASSERT(it != displayOrder.end());
+				continue;
+			}
+
+			const DisplayCallbacks& callbacks = context.DisplayCallbacks[index];
+
+			if (callbacks.PopIndex == sNullIndex)
+			{
+				continue;
+			}
+
+			Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
+			popper.Pop();
+			popsLeftToDo--;
+		}
+	}
+	else
+	{
+		if (wantUseClipper)
+		{
+			context.WasVisiblePreviousFrame.resize(displayOrder.size());
+		}
+
+		for (auto it = displayOrder.begin(); it != displayOrder.end(); ++it)
+		{
+			const IndexT index = Output::GetIndex(*it);
+
+			const DisplayCallbacks& callbacks = context.DisplayCallbacks[index];
+
+			if (Output::IsEnd(*it))
+			{
+				if (callbacks.PopIndex != sNullIndex)
+				{
+					Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
+					popper.Pop();
+				}
+				continue;
+			}
+
 			ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+
+			if (wantUseClipper)
+			{
+				context.WasVisiblePreviousFrame[it - displayOrder.begin()] = true;
+			}
+
+			Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.CallbackStorage.GetCallback(callbacks.PushIndex));
+			const StrView text = result.Input.StringStorage[index];
+
+			if (pusher.Push(text.data()))
+			{
+				continue;
+			}
+
+			// The user start function was called, but returned false.
+			// We need to avoid displaying this searchable's children,
+			// and make sure we call the corresponding pop callback
+			it = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
+			IM_ASSERT(it != displayOrder.end());
 		}
-
-		Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.CallbackStorage.GetCallback(callbacks.PushIndex));
-		const StrView text = result.Input.StringStorage[index];
-
-		if (pusher.Push(text.data()))
-		{
-			continue;
-		}
-
-		// The user start function was called, but returned false.
-		// We need to avoid displaying this searchable's children,
-		// and make sure we call the corresponding pop callback
-		it = std::find(it + 1, displayOrder.end(), index | Output::sDisplayEndFlag);
-		IM_ASSERT(it != displayOrder.end());
 	}
 
 	if (hasHighlighting)
 	{
 		EndHighlightZone();
+	}
+
+	if (canUseClipper)
+	{
+		context.Clipper->ImGuiListClipper.End();
 	}
 
 	ImGui::PopID();
@@ -970,7 +1187,7 @@ ImSearch::IndexT ImSearch::GetCurrentItem(ImSearch::LocalContext& context)
 
 bool ImSearch::CanCollectSubmissions()
 {
-	return *ImSearch::GetUserQuery() != '\0';
+	return GetLocalContext().IsCollectingAllSubmissions;
 }
 
 ImSearch::ImSearchScorerBase& ImSearch::GetScorer()
@@ -1044,6 +1261,14 @@ void ImSearch::EndHighlightZone()
 
 	char* str = static_cast<char*>(storage->GetVoidPtr(ImGui::GetID("TextToHighlight")));
 	const int prevIdxEnd = storage->GetInt(ImGui::GetID("StartIdxIdx"));
+
+	// The text is stored under the current ID, so it is only found if the ID stack
+	// and window are the same as when BeginHighlightZone was called.
+	IM_ASSERT(str != nullptr && "No matching BeginHighlightZone. Was the ID stack changed in between, e.g. a PushID or TreeNode without a matching pop?");
+	if (str == nullptr)
+	{
+		return;
+	}
 
 	HighlightSubstrings(str,
 		str + strlen(str),
