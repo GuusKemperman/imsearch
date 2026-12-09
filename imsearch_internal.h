@@ -39,33 +39,33 @@ namespace ImSearch
 		StrView() = default;
 
 		StrView(const std::string& string) :
-			str(string.data()),
-			len(static_cast<IndexT>(string.size()))
+			Str(string.data()),
+			Len(static_cast<IndexT>(string.size()))
 		{}
 
 		StrView(const char* data) :
-			str(data),
-			len(static_cast<IndexT>(std::strlen(data)))
+			Str(data),
+			Len(static_cast<IndexT>(std::strlen(data)))
 		{}
 
 		StrView(const char* data, IndexT size) :
-			str(data),
-			len(size)
+			Str(data),
+			Len(size)
 		{}
 
-		const char* begin() const { return str; }
-		const char* end() const { return str + len; }
-		const char* data() const { return str; }
-		IndexT size() const { return len; }
+		const char* begin() const { return Str; }
+		const char* end() const { return Str + Len; }
+		const char* data() const { return Str; }
+		IndexT size() const { return Len; }
 
 		const char& operator[](IndexT i) const
 		{
-			IM_ASSERT(i < len);
-			return str[i];
+			IM_ASSERT(i < Len);
+			return Str[i];
 		}
 
-		const char* str{};
-		IndexT len{};
+		const char* Str{};
+		IndexT Len{};
 	};
 
 	// Specialized storage for storing type-erased callbacks
@@ -93,11 +93,11 @@ namespace ImSearch
 
 		void GrowCapacity(size_t newCapacity);
 
-		void* data{};
-		size_t capacity{};
-		size_t size{};
+		void* Data{};
+		size_t Capacity{};
+		size_t Size{};
 
-		std::vector<size_t> offsets{};
+		std::vector<size_t> Offsets{};
 	};
 
 	struct StringStorage
@@ -112,93 +112,93 @@ namespace ImSearch
 
 		IndexT NumOfStrings() const
 		{
-			return static_cast<IndexT>(endIndices.size());
+			return static_cast<IndexT>(EndIndices.size());
 		}
 
-		std::vector<char> buffer{};
-		std::vector<size_t> endIndices{};
+		std::vector<char> Buffer{};
+		std::vector<size_t> EndIndices{};
 	};
 
 	struct Searchable
 	{
-		IndexT indexOfFirstChild = sNullIndex;
-		IndexT indexOfLastChild = sNullIndex;
-		IndexT indexOfParent = sNullIndex;
-		IndexT indexOfNextSibling = sNullIndex;
+		IndexT IndexOfFirstChild = sNullIndex;
+		IndexT IndexOfLastChild = sNullIndex;
+		IndexT IndexOfParent = sNullIndex;
+		IndexT IndexOfNextSibling = sNullIndex;
 	};
 
 	struct Input
 	{
-		StringStorage stringStorage{};
+		ImSearch::StringStorage StringStorage{};
 
-		std::vector<Searchable> entries{};
-		std::vector<float> bonuses{};
+		std::vector<Searchable> Entries{};
+		std::vector<float> Bonuses{};
 
-		std::string userQuery{};
+		std::string UserQuery{};
 
-		float cutoffStrength = sDefaultCutoffStrength;
+		float CutoffStrength = sDefaultCutoffStrength;
 
-		const void* scorerVTable{};
-		size_t scorerConfigHash{};
+		const void* ScorerVTable{};
+		size_t ScorerConfigHash{};
 	};
 
 	struct ReusableBuffers
 	{
-		std::vector<float> scores{};
-		std::vector<IndexT> tempIndices{};
+		std::vector<float> Scores{};
+		std::vector<IndexT> TempIndices{};
 	};
 
 	struct LevenshteinBuffers
 	{
-		std::vector<IndexT> rows{};
+		std::vector<IndexT> Rows{};
 
 		// For each character, a bitmask of where it occurs in the pattern.
-		std::uint64_t charMasks[256]{};
+		std::uint64_t CharMasks[256]{};
 	};
 
 	struct Output
 	{
-		std::vector<IndexT> displayOrder{};
+		std::vector<IndexT> DisplayOrder{};
 		static constexpr IndexT sDisplayEndFlag = static_cast<IndexT>(1) << static_cast<IndexT>(std::numeric_limits<IndexT>::digits - 1);
 
 		static IndexT GetIndex(IndexT displayOrderEntry) { return displayOrderEntry & ~sDisplayEndFlag; }
 		static bool IsEnd(IndexT displayOrderEntry) { return (displayOrderEntry & sDisplayEndFlag) != 0; }
 
-		std::string previewText{};
+		std::string PreviewText{};
 	};
 
 	struct Result
 	{
-		Input input{};
-		ReusableBuffers buffers{};
-		Output output{};
+		ImSearch::Input Input{};
+		ReusableBuffers Buffers{};
+		ImSearch::Output Output{};
 	};
 
 	struct DisplayCallbacks
 	{
-		IndexT pushIndex = sNullIndex;
-		IndexT popIndex = sNullIndex;
+		IndexT PushIndex = sNullIndex;
+		IndexT PopIndex = sNullIndex;
 	};
 
 	struct LocalContext
 	{
-		ImSearchFlags flags{};
-		Input input{};
+		ImSearchFlags Flags{};
+		ImSearch::Input Input{};
 
-		CallbackStorage callbackStorage{};
+		ImSearch::CallbackStorage CallbackStorage{};
 
-		std::vector<DisplayCallbacks> displayCallbacks{};
-		std::stack<IndexT> pushStack{};
+		std::vector<ImSearch::DisplayCallbacks> DisplayCallbacks{};
+		std::stack<IndexT> PushStack{};
 
 		// Used for debugging. We don't need
 		// to keep track of the actual stack
 		// when the user is not actively searching,
 		// so we only track the size to detect
 		// push/pop underflows and overflows.
-		int pushStackLevel{};
+		int PushStackLevel{};
 
-		Result result{};
-		bool hasSubmitted{};
+		ImSearch::Result Result{};
+		bool HasSubmitted{};
 	};
 
 	struct ScoringBeginData;
@@ -213,28 +213,28 @@ namespace ImSearch
 	private:
 		IndexT GetMemoizedTokenisedStringIndex(StrView original);
 
-		StringStorage stringBuffer{};
-		std::unordered_map<ImU64, IndexT> stringHashToTokenizedStringIdx{};
-		LevenshteinBuffers levenshteinBuffers{};
-		IndexT tokenizedUserQueryIdx{};
-		StrView userQuery{};
+		StringStorage StringBuffer{};
+		std::unordered_map<ImU64, IndexT> StringHashToTokenizedStringIdx{};
+		ImSearch::LevenshteinBuffers LevenshteinBuffers{};
+		IndexT TokenizedUserQueryIdx{};
+		StrView UserQuery{};
 	};
 
 	using DefaultScorer = ImFuzzyScorer;
 
 	struct ImSearchContext
 	{
-		std::unordered_map<ImGuiID, LocalContext> contexts{};
-		std::stack<std::reference_wrapper<LocalContext>> contextStack{};
+		std::unordered_map<ImGuiID, LocalContext> Contexts{};
+		std::stack<std::reference_wrapper<LocalContext>> ContextStack{};
 
-		std::stack<float> cutoffStack{};
+		std::stack<float> CutoffStack{};
 
-		DefaultScorer defaultScorer{};
-		std::stack<std::reference_wrapper<ImSearchScorerBase>> scorersStack{};
+		ImSearch::DefaultScorer DefaultScorer{};
+		std::stack<std::reference_wrapper<ImSearchScorerBase>> ScorersStack{};
 
 		// Style and Colormaps
-		ImSearchStyle style{};
-		ImVector<ImGuiColorMod> colorModifiers{};
+		ImSearchStyle Style{};
+		ImVector<ImGuiColorMod> ColorModifiers{};
 	};
 
 	bool operator==(const StrView& lhs, const StrView& rhs);
