@@ -275,16 +275,16 @@ namespace ImSearch
 	{
 		// String is guaranteed to stay alive until ImSearchScorerBase::End is called
 		// Guaranteed to be null-terminated.
-		const char* userQuery{};
-		size_t userQueryLen{};
+		const char* UserQuery{};
+		size_t UserQueryLen{};
 	};
 
 	struct ScoringData
 	{
 		// The text of the searchable or synonym being scored.
 		// Guaranteed to be null-terminated.
-		const char* text{};
-		size_t textLen{};
+		const char* Text{};
+		size_t TextLen{};
 	};
 
 	// Base class for custom scorers, can see PushScorer and PopScorer.
@@ -396,11 +396,11 @@ void ImSearch::SearchableItem(const char* name, T&& callback)
 
 	struct CallbackWrapper
 	{
-		TNonRef userCallback;
+		TNonRef UserCallback;
 
 		bool operator()(const char* name)
 		{
-			(void)userCallback(name);
+			(void)UserCallback(name);
 			return false;
 		}
 	};
@@ -419,7 +419,7 @@ bool ImSearch::PushSearchable(const char* name, T&& callback)
 	struct Wrapper final : Internal::PushCallback
 	{
 		Wrapper(T&& f) :
-			functor(static_cast<T&&>(f))
+			Functor(static_cast<T&&>(f))
 		{
 		}
 
@@ -436,10 +436,10 @@ bool ImSearch::PushSearchable(const char* name, T&& callback)
 
 		bool Push(const char* name) override
 		{
-			return functor(name);
+			return Functor(name);
 		}
 
-		TNonRef functor;
+		TNonRef Functor;
 	} moveableCallback(static_cast<T&&>(callback));
 
 	return Internal::PushSearchable(&moveableCallback, name);
@@ -453,7 +453,7 @@ void ImSearch::PopSearchable(T&& callback)
 	struct Wrapper final : Internal::PopCallback
 	{
 		Wrapper(T&& f) :
-			functor(static_cast<T&&>(f))
+			Functor(static_cast<T&&>(f))
 		{
 		}
 
@@ -470,10 +470,10 @@ void ImSearch::PopSearchable(T&& callback)
 
 		void Pop() override
 		{
-			(void)functor();
+			(void)Functor();
 		}
 
-		TNonRef functor;
+		TNonRef Functor;
 	} moveableCallback(static_cast<T&&>(callback));
 
 	Internal::PopSearchable(&moveableCallback);
