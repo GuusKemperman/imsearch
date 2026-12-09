@@ -669,6 +669,11 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 {
 	output.PreviewText.clear();
 
+	if (input.UserQuery.empty() || !IsTokenChar(input.UserQuery.back()))
+	{
+		return;
+	}
+
 	const StrView tokenToComplete = GetLastToken(input.UserQuery);
 
 	if (tokenToComplete.size() == 0)
