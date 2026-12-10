@@ -394,8 +394,8 @@ namespace ImSearch
 		int DisplayStart{};
 		int DisplayEnd{};
 
-		int ItemsCount{};
-		ImGuiListClipper ImGuiListClipper{}; // Internal
+		int ItemsCount{}; // Internal
+		ImGuiListClipper Clipper{}; // Internal
 
 		// Must be called between BeginSearch and EndSearch, before Submit.
 		IMSEARCH_API void Begin(int items_count, float items_height = -1.0f);

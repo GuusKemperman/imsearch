@@ -8,7 +8,6 @@
 #include <cstring>
 #include <iterator>
 #include <memory>
-#include <utility>
 
 namespace ImSearch
 {
@@ -546,7 +545,7 @@ void ImSearch::ImSearchListClipper::Begin(int items_count, float items_height)
 	// If we are not searching, just use the regular behaviour
 	if (!CanCollectSubmissions())
 	{
-		ImGuiListClipper.Begin(items_count, items_height);
+		Clipper.Begin(items_count, items_height);
 	}
 }
 
@@ -560,7 +559,7 @@ void ImSearch::ImSearchListClipper::End()
 
 	if (!CanCollectSubmissions())
 	{
-		ImGuiListClipper.End();
+		Clipper.End();
 	}
 
 	Submit();
@@ -574,15 +573,18 @@ bool ImSearch::ImSearchListClipper::Step()
 	{
 		// Every callback is submitted if the user is searching, because we need to know the 'text'
 		// But note that we do not call the callbacks for these items, so it's still a performance gain
-		// to use a clipper.
-		DisplayStart = std::exchange(DisplayEnd, ItemsCount);
+		// to use a clipper
+
+		// (DisplayEnd is 0 here the first time around)
+		DisplayStart = DisplayEnd;
+		DisplayEnd = ItemsCount;
 		result = DisplayStart < DisplayEnd;
 	}
 	else
 	{
-		result = ImGuiListClipper.Step();
-		DisplayStart = ImGuiListClipper.DisplayStart;
-		DisplayEnd = ImGuiListClipper.DisplayEnd;
+		result = Clipper.Step();
+		DisplayStart = Clipper.DisplayStart;
+		DisplayEnd = Clipper.DisplayEnd;
 	}
 
 	if (!result)
