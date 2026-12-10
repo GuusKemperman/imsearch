@@ -25,6 +25,12 @@ namespace ImSearch
 
 	static bool IsTokenChar(char c);
 
+	// LongestCommonSubsequence handles strings up to this length, one bit per character
+	static constexpr IndexT sMaxBitParallelLen = 64;
+	static void AddCharMasks(StrView s, std::uint64_t* charMasks);
+	static void ClearCharMasks(StrView s, std::uint64_t* charMasks);
+	static IndexT LongestCommonSubsequence(IndexT s1Len, StrView s2, const std::uint64_t* charMasks);
+
 	static void DisplayToUser(ImSearch::LocalContext& context, const ImSearch::Result& result);
 
 	static bool DoDrawnGlyphsMatch(
@@ -1547,6 +1553,56 @@ ImSearch::IndexT ImSearch::MakeTokenisedString(StrView original, StringStorage& 
 	return resultIndex;
 }
 
+// Sets, for each character in s, the bits of where it occurs in s.
+// charMasks must be all zero beforehand. Call ClearCharMasks with the
+// same string when done, so charMasks is all zero for the next call.
+void ImSearch::AddCharMasks(StrView s, std::uint64_t* charMasks)
+{
+	for (IndexT i = 0; i < s.Len; i++)
+	{
+		charMasks[static_cast<unsigned char>(ImToUpper(s.Str[i]))] |= static_cast<std::uint64_t>(1) << i;
+	}
+}
+
+void ImSearch::ClearCharMasks(StrView s, std::uint64_t* charMasks)
+{
+	for (IndexT i = 0; i < s.Len; i++)
+	{
+		charMasks[static_cast<unsigned char>(ImToUpper(s.Str[i]))] = 0;
+	}
+}
+
+// Returns the length of the longest common subsequence of s1 and s2, ignoring case.
+// charMasks must hold the masks of s1, see AddCharMasks.
+// This is the bit-parallel algorithm by Allison and Dix (1986), as formulated by
+// Hyyro (2004), which takes a handful of operations per character of s2,
+// instead of one step per pair of characters.
+ImSearch::IndexT ImSearch::LongestCommonSubsequence(IndexT s1Len, StrView s2, const std::uint64_t* charMasks)
+{
+	// The zero bits in the lowest s1Len bits mark where the longest
+	// common subsequence so far gains a character
+	std::uint64_t notInSubsequence = ~static_cast<std::uint64_t>(0);
+	for (IndexT i = 0; i < s2.Len; i++)
+	{
+		const std::uint64_t matches = notInSubsequence & charMasks[static_cast<unsigned char>(ImToUpper(s2.Str[i]))];
+		notInSubsequence = (notInSubsequence + matches) | (notInSubsequence - matches);
+	}
+
+	std::uint64_t inSubsequence = ~notInSubsequence;
+	if (s1Len < sMaxBitParallelLen)
+	{
+		inSubsequence &= (static_cast<std::uint64_t>(1) << s1Len) - 1;
+	}
+
+	IndexT subsequenceLen = 0;
+	while (inSubsequence != 0)
+	{
+		inSubsequence &= inSubsequence - 1;
+		subsequenceLen++;
+	}
+	return subsequenceLen;
+}
+
 // This file has been altered to better fit ImSearch.
 // The original can be found here https://github.com/Tmplt/python-Levenshtein/blob/master/Levenshtein.c
 ImSearch::IndexT ImSearch::LevenshteinDistance(
@@ -1601,45 +1657,11 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 
 	// This distance only counts insertions and deletions, so it equals
 	// s1.Len + s2.Len - 2 * (length of the longest common subsequence).
-	// If s1 fits in 64 bits, the bit-parallel algorithm by Allison and Dix (1986),
-	// as formulated by Hyyro (2004), finds that length with a handful of operations
-	// per character of s2, instead of one step per pair of characters.
-	if (s1.Len <= 64)
+	if (s1.Len <= sMaxBitParallelLen)
 	{
-		std::uint64_t* charMasks = buffers.CharMasks;
-		for (i = 0; i < s1.Len; i++)
-		{
-			charMasks[static_cast<unsigned char>(ImToUpper(s1.Str[i]))] |= static_cast<std::uint64_t>(1) << i;
-		}
-
-		// The zero bits in the lowest s1.Len bits mark where the longest
-		// common subsequence so far gains a character
-		std::uint64_t notInSubsequence = ~static_cast<std::uint64_t>(0);
-		for (i = 0; i < s2.Len; i++)
-		{
-			const std::uint64_t matches = notInSubsequence & charMasks[static_cast<unsigned char>(ImToUpper(s2.Str[i]))];
-			notInSubsequence = (notInSubsequence + matches) | (notInSubsequence - matches);
-		}
-
-		// Leave charMasks zeroed for the next call
-		for (i = 0; i < s1.Len; i++)
-		{
-			charMasks[static_cast<unsigned char>(ImToUpper(s1.Str[i]))] = 0;
-		}
-
-		std::uint64_t inSubsequence = ~notInSubsequence;
-		if (s1.Len < 64)
-		{
-			inSubsequence &= (static_cast<std::uint64_t>(1) << s1.Len) - 1;
-		}
-
-		IndexT subsequenceLen = 0;
-		while (inSubsequence != 0)
-		{
-			inSubsequence &= inSubsequence - 1;
-			subsequenceLen++;
-		}
-
+		AddCharMasks(s1, buffers.CharMasks);
+		const IndexT subsequenceLen = LongestCommonSubsequence(s1.Len, s2, buffers.CharMasks);
+		ClearCharMasks(s1, buffers.CharMasks);
 		return s1.Len + s2.Len - 2 * subsequenceLen;
 	}
 
@@ -1714,20 +1736,38 @@ float ImSearch::PartialRatio(StrView shorter,
 		std::swap(shorter, longer);
 	}
 
-	float maxRatio = 0.0f;
-	for (IndexT i = 0; i <= longer.size() - shorter.size(); i++)
+	// The ratio only depends on the distance, so we look for the smallest distance
+	// between shorter and a window of the same size into longer.
+	IndexT minDistance = 2 * shorter.size();
+	if (shorter.size() <= sMaxBitParallelLen)
 	{
-		const float ratio = Ratio(shorter,
-			{ &longer[i], shorter.size() }, // Window into longer
-			buffers);
-		maxRatio = std::max(maxRatio, ratio);
-
-		if (maxRatio >= 1.0f)
+		// The same as calling LevenshteinDistance for each window,
+		// but it only sets up the masks for shorter once.
+		AddCharMasks(shorter, buffers.CharMasks);
+		const IndexT lastWindow = longer.size() - shorter.size();
+		for (IndexT i = 0; i <= lastWindow && minDistance != 0; i++)
 		{
-			break;
+			// If the window starts with a character that isn't in shorter,
+			// the next window shares everything else and can only be better.
+			if (i != lastWindow
+				&& buffers.CharMasks[static_cast<unsigned char>(ImToUpper(longer[i]))] == 0)
+			{
+				continue;
+			}
+
+			const IndexT subsequenceLen = LongestCommonSubsequence(shorter.size(), { &longer[i], shorter.size() }, buffers.CharMasks);
+			minDistance = std::min(minDistance, 2 * (shorter.size() - subsequenceLen));
+		}
+		ClearCharMasks(shorter, buffers.CharMasks);
+	}
+	else
+	{
+		for (IndexT i = 0; i <= longer.size() - shorter.size() && minDistance != 0; i++)
+		{
+			minDistance = std::min(minDistance, LevenshteinDistance(shorter, { &longer[i], shorter.size() }, buffers));
 		}
 	}
-	return maxRatio;
+	return 1.0f - static_cast<float>(minDistance) / static_cast<float>(2 * shorter.size());
 }
 
 float ImSearch::TokenPartialRatio(StrView s1Tokenised,
