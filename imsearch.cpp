@@ -1563,7 +1563,7 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 	/* strip common prefix */
 	while (s1.Len > 0
 		&& s2.Len > 0
-		&& *s1.Str == *s2.Str)
+		&& ImToUpper(*s1.Str) == ImToUpper(*s2.Str))
 	{
 		s1.Len--;
 		s2.Len--;
@@ -1572,7 +1572,7 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 	}
 
 	/* strip common suffix */
-	while (s1.Len > 0 && s2.Len > 0 && s1.Str[s1.Len - 1] == s2.Str[s2.Len - 1])
+	while (s1.Len > 0 && s2.Len > 0 && ImToUpper(s1.Str[s1.Len - 1]) == ImToUpper(s2.Str[s2.Len - 1]))
 	{
 		s1.Len--;
 		s2.Len--;
@@ -1596,7 +1596,9 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 	/* check s1.Len == 1 separately */
 	if (s1.Len == 1)
 	{
-		return s2.Len + 1 - 2 * (memchr(s2.Str, *s1.Str, s2.Len) != nullptr);
+		const char c = ImToUpper(*s1.Str);
+		const bool isInS2 = std::find_if(s2.begin(), s2.end(), [c](char c2) { return ImToUpper(c2) == c; }) != s2.end();
+		return s2.Len + 1 - 2 * isInS2;
 	}
 
 	// This distance only counts insertions and deletions, so it equals
@@ -1609,7 +1611,7 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 		std::uint64_t* charMasks = buffers.CharMasks;
 		for (i = 0; i < s1.Len; i++)
 		{
-			charMasks[static_cast<unsigned char>(s1.Str[i])] |= static_cast<std::uint64_t>(1) << i;
+			charMasks[static_cast<unsigned char>(ImToUpper(s1.Str[i]))] |= static_cast<std::uint64_t>(1) << i;
 		}
 
 		// The zero bits in the lowest s1.Len bits mark where the longest
@@ -1617,14 +1619,14 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 		std::uint64_t notInSubsequence = ~static_cast<std::uint64_t>(0);
 		for (i = 0; i < s2.Len; i++)
 		{
-			const std::uint64_t matches = notInSubsequence & charMasks[static_cast<unsigned char>(s2.Str[i])];
+			const std::uint64_t matches = notInSubsequence & charMasks[static_cast<unsigned char>(ImToUpper(s2.Str[i]))];
 			notInSubsequence = (notInSubsequence + matches) | (notInSubsequence - matches);
 		}
 
 		// Leave charMasks zeroed for the next call
 		for (i = 0; i < s1.Len; i++)
 		{
-			charMasks[static_cast<unsigned char>(s1.Str[i])] = 0;
+			charMasks[static_cast<unsigned char>(ImToUpper(s1.Str[i]))] = 0;
 		}
 
 		std::uint64_t inSubsequence = ~notInSubsequence;
@@ -1661,13 +1663,13 @@ ImSearch::IndexT ImSearch::LevenshteinDistance(
 	for (i = 1; i < s1.Len; i++)
 	{
 		IndexT* p = row + 1;
-		const char char1 = s1.Str[i - 1];
+		const char char1 = ImToUpper(s1.Str[i - 1]);
 		const char* char2p = s2.Str;
 		IndexT D = i;
 		IndexT x = i;
 		while (p <= end)
 		{
-			if (char1 == *(char2p++))
+			if (char1 == ImToUpper(*(char2p++)))
 			{
 				x = --D;
 			}
@@ -1730,13 +1732,29 @@ float ImSearch::PartialRatio(StrView shorter,
 	return maxRatio;
 }
 
+float ImSearch::TokenPartialRatio(StrView s1Tokenised,
+	StrView s2Tokenised,
+	LevenshteinBuffers& buffers)
+{
+	float totalRatio = 0.0f;
+	IndexT totalSize = 0;
+	IndexT offset = 0;
+	for (StrView token = GetNextToken(s1Tokenised, offset); token.size() != 0; token = GetNextToken(s1Tokenised, offset))
+	{
+		totalRatio += PartialRatio(token, s2Tokenised, buffers) * static_cast<float>(token.size());
+		totalSize += token.size();
+	}
+	return totalSize == 0 ? 0.0f : totalRatio / static_cast<float>(totalSize);
+}
+
 float ImSearch::WeightedRatio(StrView s1,
 	StrView s1Tokenised,
 	StrView s2,
 	StrView s2Tokenised,
 	LevenshteinBuffers& buffers)
 {
-	float score = Ratio(s1, s2, buffers);
+	const float ratio = Ratio(s1, s2, buffers);
+	float score = ratio;
 
 	const IndexT shorterSize = std::min(s1.size(), s2.size());
 	const IndexT longerSize = std::max(s1.size(), s2.size());
@@ -1765,11 +1783,13 @@ float ImSearch::WeightedRatio(StrView s1,
 		if (score < 0.95f * weight)
 		{
 			score = std::max(score,
-				PartialRatio(s1Tokenised, s2Tokenised, buffers) * 0.95f * weight);
+				TokenPartialRatio(s1Tokenised, s2Tokenised, buffers) * 0.95f * weight);
 		}
 	}
 
-	return score;
+	// Many strings can end up with the same score, e.g. when they all contain s1.
+	// Break those ties in favour of the strings that are most similar to s1 overall.
+	return std::min(score + ratio * 0.01f, 1.0f);
 }
 
 #endif // #ifndef IMGUI_DISABLE

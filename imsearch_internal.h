@@ -316,6 +316,8 @@ namespace ImSearch
 
 	IMSEARCH_API float PartialRatio(StrView s1, StrView s2, LevenshteinBuffers& buffers);
 
+	IMSEARCH_API float TokenPartialRatio(StrView s1Tokenised, StrView s2Tokenised, LevenshteinBuffers& buffers);
+
 	// The function used internally to score strings
 	IMSEARCH_API float WeightedRatio(StrView s1,
 		StrView s1Tokenised,
