@@ -12,7 +12,13 @@ typedef int ImSearchFlags;				// -> enum ImSearchFlags_     // Flags: for BeginS
 enum ImSearchFlags_
 {
 	ImSearchFlags_None = 0,
-	ImSearchFlags_NoTextHighlighting = 1 << 0
+	ImSearchFlags_NoTextHighlighting = 1 << 0,
+
+	// Only invoke the callbacks of the results that are visible, like ImGuiListClipper.
+	// Every searchable is still submitted, whether the user is searching or not.
+	// This can be used to clip trees: there is no need to flatten the tree yourself.
+	// For lists, see ImSearchListClipper, which also skips submitting items that are not visible.
+	ImSearchFlags_UseClipper = 1 << 1,
 };
 
 // Plot styling colors.
@@ -350,6 +356,10 @@ namespace ImSearch
 	// items have to be submitted. When the user is searching, every item is submitted,
 	// because ImSearch needs their text to find the best matches, but only the callbacks
 	// of the visible results are invoked.
+	//
+	// Like ImGuiListClipper, every item must have the same height, so it is meant for lists.
+	// To clip a tree, or items that are hard to index, submit everything yourself and pass
+	// ImSearchFlags_UseClipper to BeginSearch instead.
 	//
 	// Use it between BeginSearch and EndSearch, inside the window that should be clipped.
 	// The clipper submits the results for you, so it must be the last thing submitting

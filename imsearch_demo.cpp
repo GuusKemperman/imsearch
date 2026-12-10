@@ -324,28 +324,62 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 		ImGui::TreePop();
 	}
 
-	if (ImGui::TreeNode("List clipper"))
+	if (ImGui::TreeNode("Clipper"))
 	{
-		HelpMarker("ImSearchListClipper works like ImGuiListClipper. When the user is not searching, "
-			"only the visible items are submitted.\n\n"
-			"When the user is searching, every item is submitted, because ImSearch needs their text "
-			"to find the best matches, but only the callbacks of the visible results are invoked.");
-
-		if (ImSearch::BeginSearch())
+		if (ImGui::TreeNode("List clipper"))
 		{
-			ImSearch::SearchBar();
+			HelpMarker("10,000 items, clipped with ImSearchListClipper, which works like ImGuiListClipper.\n\n"
+				"When you are not searching, only the visible items are submitted.\n\n"
+				"When you are searching, every item is submitted, because ImSearch needs their text "
+				"to find the best matches, but only the callbacks of the visible results are invoked.");
 
-			if (ImGui::BeginChild("Submissions", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 15.0f), ImGuiChildFlags_Borders))
+			if (ImSearch::BeginSearch())
 			{
-				// Begin the clipper inside the window that will be clipped.
-				ImSearch::ImSearchListClipper clipper{};
-				clipper.Begin(10000);
+				ImSearch::SearchBar();
 
-				// The last call to Step submits the results, so there
-				// is no need to call Submit or clipper.End yourself.
-				while (clipper.Step())
+				if (ImGui::BeginChild("Submissions", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 15.0f), ImGuiChildFlags_Borders))
 				{
-					for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+					// Begin the clipper inside the window that will be clipped.
+					ImSearch::ImSearchListClipper clipper{};
+					clipper.Begin(10000);
+
+					// The last call to Step submits the results, so there
+					// is no need to call Submit or clipper.End yourself.
+					while (clipper.Step())
+					{
+						for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+						{
+							ImSearch::SearchableItem(GetStringForIndex(static_cast<size_t>(i), randStr),
+								[](const char* str)
+								{
+									ImGui::Selectable(str);
+								});
+						}
+					}
+				} ImGui::EndChild();
+
+				ImSearch::EndSearch();
+			}
+
+			ImGui::TreePop();
+		}
+
+		if (ImGui::TreeNode("List with ImSearchFlags_UseClipper"))
+		{
+			HelpMarker("The same 10,000 items, without ImSearchListClipper: every item is submitted, "
+				"and ImSearchFlags_UseClipper is passed to BeginSearch.\n\n"
+				"Whether you are searching or not, only the callbacks of the visible results are invoked.\n\n"
+				"Unlike ImSearchListClipper, every item is still submitted when you are not searching. "
+				"Use this for lists if you can't use ImSearchListClipper, for example because your items are hard to index. "
+				"For trees, always use this flag, see the tree demo below.");
+
+			if (ImSearch::BeginSearch(ImSearchFlags_UseClipper))
+			{
+				ImSearch::SearchBar();
+
+				if (ImGui::BeginChild("Submissions", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 15.0f), ImGuiChildFlags_Borders))
+				{
+					for (int i = 0; i < 10000; i++)
 					{
 						ImSearch::SearchableItem(GetStringForIndex(static_cast<size_t>(i), randStr),
 							[](const char* str)
@@ -353,48 +387,54 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 								ImGui::Selectable(str);
 							});
 					}
-				}
-			} ImGui::EndChild();
 
-			ImSearch::EndSearch();
+					// Submit inside the child window, so the
+					// results are clipped against this window.
+					ImSearch::Submit();
+				} ImGui::EndChild();
+
+				ImSearch::EndSearch();
+			}
+
+			ImGui::TreePop();
 		}
 
-		ImGui::TreePop();
-	}
-
-	if (ImGui::TreeNode("Tree with list clipper"))
-	{
-		HelpMarker("ImSearchListClipper can also clip tree nodes. "
-			"Each node here is one item for the clipper.");
-
-		if (ImSearch::BeginSearch())
+		if (ImGui::TreeNode("Tree with ImSearchFlags_UseClipper"))
 		{
-			ImSearch::SearchBar();
+			HelpMarker("1,000 tree nodes with 5 leaves each. This is how to clip a tree: submit every node and leaf, "
+				"and pass ImSearchFlags_UseClipper to BeginSearch.\n\n"
+				"Whether you are searching or not, every node and leaf is one row, and only the visible ones are drawn. "
+				"There is no need to flatten the tree: ImSearch remembers which nodes you closed, and does not count their children.\n\n"
+				"ImSearchListClipper is not meant for trees: like ImGuiListClipper, every item must have the same height.");
 
-			if (ImGui::BeginChild("Submissions", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 15.0f), ImGuiChildFlags_Borders))
+			if (ImSearch::BeginSearch(ImSearchFlags_UseClipper))
 			{
-				constexpr int numLeavesPerNode = 5;
+				ImSearch::SearchBar();
 
-				ImSearch::ImSearchListClipper clipper{};
-				clipper.Begin(1000);
-
-				while (clipper.Step())
+				if (ImGui::BeginChild("Submissions", ImVec2(0.0f, ImGui::GetTextLineHeightWithSpacing() * 15.0f), ImGuiChildFlags_Borders))
 				{
-					for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
+					constexpr int numNodes = 1000;
+					constexpr int numLeavesPerNode = 5;
+
+					for (int i = 0; i < numNodes; i++)
 					{
 						if (ImSearchDemo_TreeNode(GetStringForIndex(static_cast<size_t>(i), randStr)))
 						{
 							for (int j = 0; j < numLeavesPerNode; j++)
 							{
-								ImSearchDemo_TreeLeaf(GetStringForIndex(static_cast<size_t>(i * numLeavesPerNode + j + 1000), randStr));
+								ImSearchDemo_TreeLeaf(GetStringForIndex(static_cast<size_t>(i * numLeavesPerNode + j + numNodes), randStr));
 							}
 							ImSearchDemo_TreePop();
 						}
 					}
-				}
-			} ImGui::EndChild();
 
-			ImSearch::EndSearch();
+					ImSearch::Submit();
+				} ImGui::EndChild();
+
+				ImSearch::EndSearch();
+			}
+
+			ImGui::TreePop();
 		}
 
 		ImGui::TreePop();

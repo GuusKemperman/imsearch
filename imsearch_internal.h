@@ -205,9 +205,15 @@ namespace ImSearch
 		bool HasSubmitted{};
 		bool IsCollectingAllSubmissions{};
 
-		ImSearchListClipper* Clipper{};
-		// Populated if Clipper is set. Used for clipping in combination with a tree-node like structure
-		std::vector<bool> WasVisiblePreviousFrame{};
+		// Used for clipping in combination with a tree-node like structure.
+		// Assumption: because we open all nodes when search a tree-like structure, we can assume all entries
+		// are open. We don't display nodes that are off-screen, so there's no way for the *user* to close nodes
+		// without us knowing about it. We can therefore keep track of which entries were open or closed, and
+		// clip based on that information. This breaks in two ways:
+		// - Someone programmatically closes the tree nodes without us knowing/displaying that tree node.
+		// - The order of submitted entries change, in which case we run one frame without the clipper to figure out 
+		//   which nodes are closed.
+		std::vector<bool> WasSeenAsClosed{};
 	};
 
 	struct ScoringBeginData;
