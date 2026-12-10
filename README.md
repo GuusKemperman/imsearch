@@ -66,42 +66,6 @@ if (ImGui::BeginCombo("##Extensions", selectedString))
 
 ![](https://github.com/user-attachments/assets/66b73ee6-3134-472e-889f-f8dcb81f9757)
 
-## Clipping
-
-Searching through thousands of items? ImSearch supports clipping, so only the visible results are displayed. Supports both lists AND tree views, without requiring any flattening on your end.
-
-For flat lists, use `ImSearch::ImSearchListClipper`, which works just like `ImGuiListClipper`:
-
-```cpp
-if (ImSearch::BeginSearch())
-{
-    ImSearch::SearchBar();
-
-    if (ImGui::BeginChild("Items"))
-    {
-        ImSearch::ImSearchListClipper clipper{};
-        clipper.Begin(numItems);
-
-        while (clipper.Step())
-        {
-            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++)
-            {
-                ImSearch::SearchableItem(names[i],
-                    [](const char* name)
-                    {
-                        ImGui::Selectable(name);
-                    });
-            }
-        }
-    }
-    ImGui::EndChild();
-
-    ImSearch::EndSearch();
-}
-```
-
-For trees, or items that are hard to index, submit everything as usual and pass `ImSearchFlags_UseClipper` to `ImSearch::BeginSearch`. Only the callbacks of the visible results will be invoked, there is no need to flatten your tree yourself.
-
 ## Demos
 
 More examples of ImSearch's features and usages can be found in `imsearch_demo.cpp`. Add this file to your sources and call `ImSearch::ShowDemoWindow()` somewhere in your update loop. You are encouraged to use this file as a reference whenever you need it. The demo is always updated to show new features as they are added, so check back with each release!
