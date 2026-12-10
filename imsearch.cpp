@@ -1730,6 +1730,21 @@ float ImSearch::PartialRatio(StrView shorter,
 	return maxRatio;
 }
 
+float ImSearch::TokenPartialRatio(StrView s1Tokenised,
+	StrView s2Tokenised,
+	LevenshteinBuffers& buffers)
+{
+	float totalRatio = 0.0f;
+	IndexT totalSize = 0;
+	IndexT offset = 0;
+	for (StrView token = GetNextToken(s1Tokenised, offset); token.size() != 0; token = GetNextToken(s1Tokenised, offset))
+	{
+		totalRatio += PartialRatio(token, s2Tokenised, buffers) * static_cast<float>(token.size());
+		totalSize += token.size();
+	}
+	return totalSize == 0 ? 0.0f : totalRatio / static_cast<float>(totalSize);
+}
+
 float ImSearch::WeightedRatio(StrView s1,
 	StrView s1Tokenised,
 	StrView s2,
@@ -1766,7 +1781,7 @@ float ImSearch::WeightedRatio(StrView s1,
 		if (score < 0.95f * weight)
 		{
 			score = std::max(score,
-				PartialRatio(s1Tokenised, s2Tokenised, buffers) * 0.95f * weight);
+				TokenPartialRatio(s1Tokenised, s2Tokenised, buffers) * 0.95f * weight);
 		}
 	}
 
