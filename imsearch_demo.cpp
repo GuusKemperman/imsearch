@@ -119,6 +119,9 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 
 	if (ImGui::TreeNode("Combo"))
 	{
+		HelpMarker("In popups, such as this combo, the search bar takes keyboard focus and clears the query when it appears. "
+			"In other windows it doesn't, unless you pass ImSearchFlags_FocusOnAppear or ImSearchFlags_ClearOnAppear to BeginSearch.");
+
 		static const char* selectedString = imguiExtensions[0];
 
 		if (ImGui::BeginCombo("##Extensions", selectedString))
