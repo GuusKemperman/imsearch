@@ -129,6 +129,19 @@ void ImSearch::SearchBar(const char* hint)
 		userQuery.clear();
 	}
 
+	ImGuiContext& imContext = *ImGui::GetCurrentContext();
+	const ImGuiID searchBarId = ImGui::GetID("##SearchBar");
+
+	// When the user navigates back to the search bar with the arrow keys,
+	// let them continue typing, like they would after pressing tab.
+	if (imContext.NavJustMovedToId == searchBarId
+		&& imContext.ActiveId != searchBarId
+		&& imContext.NavInputSource != ImGuiInputSource_Mouse)
+	{
+		ImGui::ActivateItemByID(searchBarId);
+		imContext.NavNextActivateFlags |= ImGuiActivateFlags_PreferInput | ImGuiActivateFlags_TryToPreserveState;
+	}
+
 	ImGui::InputTextWithHint("##SearchBar",
 		hint,
 		const_cast<char*>(userQuery.c_str()),
