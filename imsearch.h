@@ -247,6 +247,9 @@ namespace ImSearch
 	// and is currently searching for.
 	IMSEARCH_API const char* GetUserQuery();
 
+	// Returns true if the user query is not empty.
+	IMSEARCH_API bool IsUserSearching();
+
 	//-----------------------------------------------------------------------------
 	// [SECTION] Highlighting
 	//-----------------------------------------------------------------------------

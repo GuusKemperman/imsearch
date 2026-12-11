@@ -1076,6 +1076,11 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 			static bool doOnceDummy = [] { ImSearch::SetUserQuery("Duck"); return true; }();
 			(void)doOnceDummy;
 
+			if (!ImSearch::IsUserSearching())
+			{
+				ImGui::TextDisabled("Not searching, so the bonuses are ignored.");
+			}
+
 			static std::array<std::pair<const char*, float>, 15> namesAndBonuses
 			{
 				std::pair<const char*, float>{ "Scrooge McDuck", 0.95f },

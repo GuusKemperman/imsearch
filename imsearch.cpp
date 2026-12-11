@@ -492,6 +492,11 @@ const char* ImSearch::GetUserQuery()
 	return context.Input.UserQuery.c_str();
 }
 
+bool ImSearch::IsUserSearching()
+{
+	return !GetLocalContext().Input.UserQuery.empty();
+}
+
 ImSearchStyle& ImSearch::GetStyle()
 {
 	ImSearchContext& context = GetImSearchContext();
