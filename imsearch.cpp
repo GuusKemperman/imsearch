@@ -136,7 +136,7 @@ void ImSearch::SearchBar(const char* hint)
 	// let them continue typing, like they would after pressing tab.
 	if (imContext.NavJustMovedToId == searchBarId
 		&& imContext.ActiveId != searchBarId
-		&& imContext.NavInputSource != ImGuiInputSource_Mouse)
+		&& !ImGui::IsWindowAppearing())
 	{
 		ImGui::ActivateItemByID(searchBarId);
 		imContext.NavNextActivateFlags |= ImGuiActivateFlags_PreferInput | ImGuiActivateFlags_TryToPreserveState;
