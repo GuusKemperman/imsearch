@@ -142,11 +142,17 @@ void ImSearch::SearchBar(const char* hint)
 		imContext.NavNextActivateFlags |= ImGuiActivateFlags_PreferInput | ImGuiActivateFlags_TryToPreserveState;
 	}
 
+	// Only take the tab key when there is something to autocomplete,
+	// otherwise tab should move the focus to the next item, as usual.
+	const StrView tokenToComplete = GetLastToken(userQuery);
+	const bool canAutoComplete = tokenToComplete.size() != 0
+		&& GetStringNeededToCompletePartial(tokenToComplete, context.Result.Output.PreviewText).size() != 0;
+
 	ImGui::InputTextWithHint("##SearchBar",
 		hint,
 		const_cast<char*>(userQuery.c_str()),
 		userQuery.capacity() + 1,
-		ImGuiInputTextFlags_CallbackResize | ImGuiInputTextFlags_CallbackCompletion,
+		ImGuiInputTextFlags_CallbackResize | (canAutoComplete ? ImGuiInputTextFlags_CallbackCompletion : 0),
 		+[](ImGuiInputTextCallbackData* data) -> int
 		{
 			LocalContext* capturedContext = static_cast<LocalContext*>(data->UserData);
