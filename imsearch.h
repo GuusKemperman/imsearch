@@ -246,6 +246,37 @@ namespace ImSearch
 	IMSEARCH_API const char* GetUserQuery();
 
 	//-----------------------------------------------------------------------------
+	// [SECTION] Highlighting
+	//-----------------------------------------------------------------------------
+
+	// Highlights all occurrences of textToHighlight in the text drawn to the current
+	// window between BeginHighlightZone and EndHighlightZone. ImSearch already does this
+	// for the search results, so you only need it when that doesn't work, for example
+	// in a table, where each column is drawn to its own channel. Pass
+	// ImSearchFlags_NoTextHighlighting to BeginSearch and put the whole table in the zone:
+	//
+	//	if (ImSearch::BeginSearch(ImSearchFlags_NoTextHighlighting))
+	//	{
+	//		ImSearch::SearchBar();
+	//		ImSearch::BeginHighlightZone(ImSearch::GetUserQuery());
+	//
+	//		if (ImGui::BeginTable("Table", 2))
+	//		{
+	//			// Submit your rows here
+	//			ImSearch::Submit();
+	//			ImGui::EndTable();
+	//		}
+	//
+	//		ImSearch::EndHighlightZone();
+	//		ImSearch::EndSearch();
+	//	}
+	IMSEARCH_API void BeginHighlightZone(const char* textToHighlight);
+
+	// Ends the zone started by BeginHighlightZone. The window and ID stack must
+	// be the same as when BeginHighlightZone was called.
+	IMSEARCH_API void EndHighlightZone();
+
+	//-----------------------------------------------------------------------------
 	// [SECTION] Styling
 	//-----------------------------------------------------------------------------
 

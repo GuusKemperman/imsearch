@@ -294,10 +294,6 @@ namespace ImSearch
 
 	IMSEARCH_API const char* GetPreviewText();
 
-	IMSEARCH_API void BeginHighlightZone(const char* textToHighlight);
-
-	IMSEARCH_API void EndHighlightZone();
-
 	//-----------------------------------------------------------------------------
 	// [SECTION] Fuzzy Searching & String Functions
 	//-----------------------------------------------------------------------------
