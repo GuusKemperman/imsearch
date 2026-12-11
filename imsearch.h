@@ -19,6 +19,8 @@ enum ImSearchFlags_
 	// This can be used to clip trees: there is no need to flatten the tree yourself.
 	// For lists, see ImSearchListClipper, which also skips submitting items that are not visible.
 	ImSearchFlags_UseClipper = 1 << 1,
+
+	ImSearchFlags_NoKeyboardFocusOnAppear = 1 << 2,
 };
 
 // Plot styling colors.

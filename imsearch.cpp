@@ -123,7 +123,7 @@ void ImSearch::SearchBar(const char* hint)
 
 	std::string& userQuery = context.Input.UserQuery;
 
-	if (ImGui::IsWindowAppearing())
+	if (ImGui::IsWindowAppearing() && (context.Flags & ImSearchFlags_NoKeyboardFocusOnAppear) == 0)
 	{
 		ImGui::SetKeyboardFocusHere();
 		userQuery.clear();
