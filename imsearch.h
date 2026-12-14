@@ -264,10 +264,11 @@ namespace ImSearch
 	//-----------------------------------------------------------------------------
 
 	// Highlights all occurrences of textToHighlight in the text drawn to the current
-	// window between BeginHighlightZone and EndHighlightZone. ImSearch already does this
-	// for the search results, so you only need it when that doesn't work, for example
-	// in a table, where each column is drawn to its own channel. Pass
-	// ImSearchFlags_NoTextHighlighting to BeginSearch and put the whole table in the zone:
+	// window between BeginHighlightZone and EndHighlightZone. Can be called outside
+	// of BeginSearch/EndSearch as well. ImSearch highlights the search results by
+	// default, so you only need to call BeginHighlightZone yourself when that
+	// doesn't work, for example in a table, where each column is drawn to its own channel.
+	// Pass ImSearchFlags_NoTextHighlighting to BeginSearch and put the whole table in the zone:
 	//
 	//	if (ImSearch::BeginSearch(ImSearchFlags_NoTextHighlighting))
 	//	{
@@ -286,8 +287,8 @@ namespace ImSearch
 	//	}
 	IMSEARCH_API void BeginHighlightZone(const char* textToHighlight);
 
-	// Ends the zone started by BeginHighlightZone. The window and ID stack must
-	// be the same as when BeginHighlightZone was called.
+	// Ends the zone started by BeginHighlightZone. Must be called in the same
+	// window as BeginHighlightZone.
 	IMSEARCH_API void EndHighlightZone();
 
 	//-----------------------------------------------------------------------------

@@ -218,6 +218,13 @@ namespace ImSearch
 		std::vector<bool> WasSeenAsClosed{};
 	};
 
+	struct HighlightZoneData
+	{
+		ImDrawList* DrawList{};
+		int StartIdxIdx{};
+		int NumChildWindowsToSkip{};
+	};
+
 	struct ScoringBeginData;
 	struct ScoringData;
 
@@ -252,6 +259,9 @@ namespace ImSearch
 		// Style and Colormaps
 		ImSearchStyle Style{};
 		ImVector<ImGuiColorMod> ColorModifiers{};
+
+		StringStorage HighlightZoneStrings{};
+		std::stack<HighlightZoneData> HighlightZoneStack{};
 	};
 
 	bool operator==(const StrView& lhs, const StrView& rhs);

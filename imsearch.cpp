@@ -38,11 +38,12 @@ namespace ImSearch
 		int rhsIdxIdx,
 		int length);
 
-	static void HighlightSubstrings(const char* substrStart,
-		const char* substrEnd,
+	static void HighlightSubstrings(StrView textToHighlight,
 		ImDrawList* drawList,
 		int startIdxIdx,
 		int endIdxIdx);
+
+	static void HighlightSubstrings(StrView textToHighlight, ImGuiWindow* window);
 
 	static bool AreEntriesEqual(const Input& lhs, const Input& rhs);
 	static bool IsScoringConfigEqual(const Input& lhs, const Input& rhs);
@@ -1354,45 +1355,59 @@ const char* ImSearch::GetPreviewText()
 
 void ImSearch::BeginHighlightZone(const char* textToHighlight)
 {
-	ImGuiStorage* storage = ImGui::GetStateStorage();
+	ImSearchContext& context = GetImSearchContext();
 
-	storage->SetVoidPtr(ImGui::GetID("TextToHighlight"), ImStrdup(textToHighlight));
+	if (textToHighlight == nullptr)
+	{
+		textToHighlight = "";
+	}
 
-	ImDrawList* drawList = ImGui::GetWindowDrawList();
-	storage->SetInt(ImGui::GetID("StartIdxIdx"), drawList->IdxBuffer.size());
+	context.HighlightZoneStrings.Emplace(textToHighlight);
+
+	HighlightZoneData data{};
+	data.DrawList = ImGui::GetWindowDrawList();
+	data.StartIdxIdx = data.DrawList->IdxBuffer.size();
+	data.NumChildWindowsToSkip = ImGui::GetCurrentWindow()->DC.ChildWindows.Size;
+	context.HighlightZoneStack.push(data);
 }
 
 void ImSearch::EndHighlightZone()
 {
-	ImGuiStorage* storage = ImGui::GetStateStorage();
+	ImSearchContext& context = GetImSearchContext();
+	IM_ASSERT(!context.HighlightZoneStack.empty() && "No matching BeginHighlightZone.");
+
+	HighlightZoneData data = context.HighlightZoneStack.top();
+
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
+	IM_ASSERT(data.DrawList == drawList && "Highlight zone was ended in a different window than it began in");
 
-	char* str = static_cast<char*>(storage->GetVoidPtr(ImGui::GetID("TextToHighlight")));
-	const int prevIdxEnd = storage->GetInt(ImGui::GetID("StartIdxIdx"));
+	StrView textToHighlight = context.HighlightZoneStrings[context.HighlightZoneStrings.NumOfStrings() - 1];
 
-	// The text is stored under the current ID, so it is only found if the ID stack
-	// and window are the same as when BeginHighlightZone was called.
-	IM_ASSERT(str != nullptr && "No matching BeginHighlightZone. Was the ID stack changed in between, e.g. a PushID or TreeNode without a matching pop?");
-	if (str == nullptr)
-	{
-		return;
-	}
-
-	HighlightSubstrings(str,
-		str + strlen(str),
+	HighlightSubstrings(textToHighlight,
 		drawList,
-		prevIdxEnd,
+		data.StartIdxIdx,
 		drawList->IdxBuffer.size());
 
-	IM_FREE(str);
+	ImVector<ImGuiWindow*>& ChildWindows = ImGui::GetCurrentWindow()->DC.ChildWindows;
+	for (int i = data.NumChildWindowsToSkip; i < ChildWindows.size(); i++)
+	{
+		HighlightSubstrings(textToHighlight, ChildWindows[i]);
+	}
+
+	context.HighlightZoneStrings.PopBack();
+	context.HighlightZoneStack.pop();
 }
 
-void ImSearch::HighlightSubstrings(const char* substrStart,
-	const char* substrEnd,
+void ImSearch::HighlightSubstrings(StrView textToHighlight,
 	ImDrawList* drawList,
 	int startIdxIdx,
 	int endIdxIdx)
 {
+	if (textToHighlight.size() == 0)
+	{
+		return;
+	}
+
 	const ImU32 textCol = ImSearch::GetColorU32(ImSearchCol_TextHighlighted);
 	const ImU32 textBgCol = ImSearch::GetColorU32(ImSearchCol_TextHighlightedBg);
 
@@ -1424,10 +1439,10 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 	};
 	ImVector<DrawnGlyph> glyphs{};
 
-	for (const char* ch = substrStart; ch < substrEnd; ch++)
+	for (const char ch : textToHighlight)
 	{
-		const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(*ch)));
-		const char upper = static_cast<char>(std::toupper(static_cast<unsigned char>(*ch)));
+		const char lower = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+		const char upper = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
 
 		glyphs.push_back(DrawnGlyph{ *drawList, lower });
 
@@ -1439,7 +1454,7 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 	{
 		int matchEnd = matchStart;
 
-		for (int chIdx = 0; chIdx < substrEnd - substrStart; chIdx++)
+		for (int chIdx = 0; chIdx < static_cast<int>(textToHighlight.size()); chIdx++)
 		{
 			bool anyGlyphMatching = false;
 
@@ -1496,6 +1511,16 @@ void ImSearch::HighlightSubstrings(const char* substrStart,
 		{
 			drawList->PrimWriteIdx(drawList->IdxBuffer[idxIdx]);
 		}
+	}
+}
+
+void ImSearch::HighlightSubstrings( StrView textToHighlight, ImGuiWindow* window )
+{
+	HighlightSubstrings(textToHighlight, window->DrawList, 0, window->DrawList->IdxBuffer.size());
+
+	for (ImGuiWindow* child : window->DC.ChildWindows)
+	{
+		HighlightSubstrings(textToHighlight, child);
 	}
 }
 
