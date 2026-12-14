@@ -101,9 +101,6 @@ void ImSearch::SetCurrentContext(ImSearchContext* ctx)
 
 bool ImSearch::BeginSearch(ImSearchFlags flags)
 {
-	IM_ASSERT(!((flags & ImSearchFlags_FocusOnAppear) && (flags & ImSearchFlags_NoFocusOnAppear)) && "Pass either ImSearchFlags_FocusOnAppear or ImSearchFlags_NoFocusOnAppear, not both");
-	IM_ASSERT(!((flags & ImSearchFlags_ClearOnAppear) && (flags & ImSearchFlags_NoClearOnAppear)) && "Pass either ImSearchFlags_ClearOnAppear or ImSearchFlags_NoClearOnAppear, not both");
-
 	const ImGuiID imId = ImGui::GetID("Search");
 	ImGui::PushID(static_cast<int>(imId));
 
@@ -118,8 +115,11 @@ bool ImSearch::BeginSearch(ImSearchFlags flags)
 	return true;
 }
 
-void ImSearch::SearchBar(const char* hint)
+void ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 {
+	IM_ASSERT(!((flags & ImSearchBarFlags_FocusOnAppear) && (flags & ImSearchBarFlags_NoFocusOnAppear)) && "Pass either ImSearchBarFlags_FocusOnAppear or ImSearchBarFlags_NoFocusOnAppear, not both");
+	IM_ASSERT(!((flags & ImSearchBarFlags_ClearOnAppear) && (flags & ImSearchBarFlags_NoClearOnAppear)) && "Pass either ImSearchBarFlags_ClearOnAppear or ImSearchBarFlags_NoClearOnAppear, not both");
+
 	LocalContext& context = GetLocalContext();
 	ImGuiContext& imContext = *ImGui::GetCurrentContext();
 
@@ -136,12 +136,12 @@ void ImSearch::SearchBar(const char* hint)
 		// Popups, combos and menus are usually opened to search or pick something
 		const bool isInPopup = (ImGui::GetCurrentWindow()->RootWindow->Flags & ImGuiWindowFlags_Popup) != 0;
 
-		if ((context.Flags & ImSearchFlags_FocusOnAppear) || (isInPopup && (context.Flags & ImSearchFlags_NoFocusOnAppear) == 0))
+		if ((flags & ImSearchBarFlags_FocusOnAppear) || (isInPopup && (flags & ImSearchBarFlags_NoFocusOnAppear) == 0))
 		{
 			ImGui::SetKeyboardFocusHere();
 		}
 
-		if ((context.Flags & ImSearchFlags_ClearOnAppear) || (isInPopup && (context.Flags & ImSearchFlags_NoClearOnAppear) == 0))
+		if ((flags & ImSearchBarFlags_ClearOnAppear) || (isInPopup && (flags & ImSearchBarFlags_NoClearOnAppear) == 0))
 		{
 			userQuery.clear();
 		}

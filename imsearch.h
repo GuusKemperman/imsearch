@@ -8,6 +8,7 @@
 
 typedef int ImSearchCol;               // -> enum ImSearchCol_
 typedef int ImSearchFlags;				// -> enum ImSearchFlags_     // Flags: for BeginSearch()
+typedef int ImSearchBarFlags;			// -> enum ImSearchBarFlags_  // Flags: for SearchBar()
 
 enum ImSearchFlags_
 {
@@ -19,16 +20,21 @@ enum ImSearchFlags_
 	// This can be used to clip trees: there is no need to flatten the tree yourself.
 	// For lists, see ImSearchListClipper, which also skips submitting items that are not visible.
 	ImSearchFlags_UseClipper = 1 << 1,
+};
+
+enum ImSearchBarFlags_
+{
+	ImSearchBarFlags_None = 0,
 
 	// By default, SearchBar takes keyboard focus and clears the query when its window appears,
 	// but only if the window is a popup or inside one, such as a combo or a menu.
 	// Use these flags to change that for one of the two, regardless of the window.
-	// For example, a combo whose query is saved in your settings can pass ImSearchFlags_NoClearOnAppear,
-	// and a regular window that is opened only to search can pass ImSearchFlags_FocusOnAppear.
-	ImSearchFlags_FocusOnAppear = 1 << 2,
-	ImSearchFlags_NoFocusOnAppear = 1 << 3,
-	ImSearchFlags_ClearOnAppear = 1 << 4,
-	ImSearchFlags_NoClearOnAppear = 1 << 5,
+	// For example, a combo whose query is saved in your settings can pass ImSearchBarFlags_NoClearOnAppear,
+	// and a regular window that is opened only to search can pass ImSearchBarFlags_FocusOnAppear.
+	ImSearchBarFlags_FocusOnAppear = 1 << 0,
+	ImSearchBarFlags_NoFocusOnAppear = 1 << 1,
+	ImSearchBarFlags_ClearOnAppear = 1 << 2,
+	ImSearchBarFlags_NoClearOnAppear = 1 << 3,
 };
 
 // Plot styling colors.
@@ -245,8 +251,8 @@ namespace ImSearch
 
 	// Shows the default searchbar. Usually placed right after BeginSearch, or
 	// right after calling Submit. Ctrl+F focuses it. When its window appears,
-	// it may take keyboard focus and clear the query, see ImSearchFlags_FocusOnAppear.
-	IMSEARCH_API void SearchBar(const char* hint = "Search");
+	// it may take keyboard focus and clear the query, see ImSearchBarFlags_FocusOnAppear.
+	IMSEARCH_API void SearchBar(const char* hint = "Search", ImSearchBarFlags flags = 0);
 
 	// API for setting the user query, the text that the user has typed
 	// and is currently searching for. Used for making custom searchbars.
