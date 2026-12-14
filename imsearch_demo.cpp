@@ -446,11 +446,9 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 
 	if (ImGui::TreeNode("Table"))
 	{
-		if (ImSearch::BeginSearch(ImSearchFlags_NoTextHighlighting))
+		if (ImSearch::BeginSearch())
 		{
 			ImSearch::SearchBar();
-
-			ImSearch::BeginHighlightZone(ImSearch::GetUserQuery());
 
 			static ImGuiTableFlags flags =
 				ImGuiTableFlags_Resizable | ImGuiTableFlags_Reorderable | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortMulti
@@ -527,8 +525,6 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 				ImSearch::Submit();
 				ImGui::EndTable();
 			}
-
-			ImSearch::EndHighlightZone();
 
 			ImSearch::EndSearch();
 		}

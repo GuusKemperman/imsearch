@@ -221,7 +221,7 @@ namespace ImSearch
 	struct HighlightZoneData
 	{
 		ImDrawList* DrawList{};
-		int StartIdxIdx{};
+		int NumVerticesToSkip{};
 		int NumChildWindowsToSkip{};
 	};
 

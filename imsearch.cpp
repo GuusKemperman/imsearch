@@ -34,14 +34,14 @@ namespace ImSearch
 
 	static bool DoDrawnGlyphsMatch(
 		const ImDrawList& drawList,
-		int lhsIdxIdx,
-		int rhsIdxIdx,
+		int lhsVtxIdx,
+		int rhsVtxIdx,
 		int length);
 
 	static void HighlightSubstrings(StrView textToHighlight,
 		ImDrawList* drawList,
-		int startIdxIdx,
-		int endIdxIdx);
+		int startVtxIdx,
+		int endVtxIdx);
 
 	static void HighlightSubstrings(StrView textToHighlight, ImGuiWindow* window);
 
@@ -1096,14 +1096,14 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 }
 
 bool ImSearch::DoDrawnGlyphsMatch(const ImDrawList& drawList,
-	int lhsIdxIdx,
-	int rhsIdxIdx,
+	int lhsVtxIdx,
+	int rhsVtxIdx,
 	int length)
 {
 	for (int i = 0; i < length; i++)
 	{
-		const ImVec2 expectedCurr = drawList.VtxBuffer[drawList.IdxBuffer[lhsIdxIdx + i]].uv;
-		const ImVec2 actualCurr = drawList.VtxBuffer[drawList.IdxBuffer[rhsIdxIdx + i]].uv;
+		const ImVec2 expectedCurr = drawList.VtxBuffer[lhsVtxIdx + i].uv;
+		const ImVec2 actualCurr = drawList.VtxBuffer[rhsVtxIdx + i].uv;
 
 		// use std::not_equal_to instead of != to silence -Wfloat-equal
 		// warnings, for those that want to integrate this library
@@ -1366,7 +1366,7 @@ void ImSearch::BeginHighlightZone(const char* textToHighlight)
 
 	HighlightZoneData data{};
 	data.DrawList = ImGui::GetWindowDrawList();
-	data.StartIdxIdx = data.DrawList->IdxBuffer.size();
+	data.NumVerticesToSkip = data.DrawList->VtxBuffer.size();
 	data.NumChildWindowsToSkip = ImGui::GetCurrentWindow()->DC.ChildWindows.Size;
 	context.HighlightZoneStack.push(data);
 }
@@ -1383,10 +1383,14 @@ void ImSearch::EndHighlightZone()
 
 	StrView textToHighlight = context.HighlightZoneStrings[context.HighlightZoneStrings.NumOfStrings() - 1];
 
+	// Tables draw each column with its own clip rect, so use the window's instead
+	const ImRect& clipRect = ImGui::GetCurrentWindow()->InnerClipRect;
+	drawList->PushClipRect(clipRect.Min, clipRect.Max);
 	HighlightSubstrings(textToHighlight,
 		drawList,
-		data.StartIdxIdx,
-		drawList->IdxBuffer.size());
+		data.NumVerticesToSkip,
+		drawList->VtxBuffer.size());
+	drawList->PopClipRect();
 
 	ImVector<ImGuiWindow*>& ChildWindows = ImGui::GetCurrentWindow()->DC.ChildWindows;
 	for (int i = data.NumChildWindowsToSkip; i < ChildWindows.size(); i++)
@@ -1400,8 +1404,8 @@ void ImSearch::EndHighlightZone()
 
 void ImSearch::HighlightSubstrings(StrView textToHighlight,
 	ImDrawList* drawList,
-	int startIdxIdx,
-	int endIdxIdx)
+	int startVtxIdx,
+	int endVtxIdx)
 {
 	if (textToHighlight.size() == 0)
 	{
@@ -1415,7 +1419,7 @@ void ImSearch::HighlightSubstrings(StrView textToHighlight,
 	{
 		DrawnGlyph(ImDrawList& l, char character)
 		{
-			IdxIdxStart = l.IdxBuffer.size();
+			VtxIdxStart = l.VtxBuffer.size();
 
 			// We just use this to figure out where this glyph falls in the font texture.
 			// make it invisible and zero-area right away so it doesn't actually get rendered
@@ -1432,10 +1436,10 @@ void ImSearch::HighlightSubstrings(StrView textToHighlight,
 				}
 			}
 
-			IdxIdxEnd = l.IdxBuffer.size();
+			VtxIdxEnd = l.VtxBuffer.size();
 		}
-		int IdxIdxStart{};
-		int IdxIdxEnd{};
+		int VtxIdxStart{};
+		int VtxIdxEnd{};
 	};
 	ImVector<DrawnGlyph> glyphs{};
 
@@ -1450,7 +1454,7 @@ void ImSearch::HighlightSubstrings(StrView textToHighlight,
 		glyphs.push_back(lower == upper ? glyphs.back() : DrawnGlyph{ *drawList, upper });
 	}
 
-	for (int matchStart = startIdxIdx; matchStart < endIdxIdx; matchStart++)
+	for (int matchStart = startVtxIdx; matchStart < endVtxIdx; matchStart++)
 	{
 		int matchEnd = matchStart;
 
@@ -1461,14 +1465,14 @@ void ImSearch::HighlightSubstrings(StrView textToHighlight,
 			for (int i = 0; i < 2; i++)
 			{
 				const DrawnGlyph& glyph = glyphs[(chIdx * 2) + i];
-				const int glyphLength = glyph.IdxIdxEnd - glyph.IdxIdxStart;
+				const int glyphLength = glyph.VtxIdxEnd - glyph.VtxIdxStart;
 
 				const int nextMatchEnd = matchEnd + glyphLength;
 
-				if (nextMatchEnd <= endIdxIdx
+				if (nextMatchEnd <= endVtxIdx
 					&& DoDrawnGlyphsMatch(
 						*drawList,
-						glyph.IdxIdxStart,
+						glyph.VtxIdxStart,
 						matchEnd,
 						glyphLength))
 				{
@@ -1492,9 +1496,9 @@ void ImSearch::HighlightSubstrings(StrView textToHighlight,
 
 		ImRect bounds{ FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX };
 
-		for (int idxIdx = matchStart; idxIdx < matchEnd; idxIdx++)
+		for (int vtxIdx = matchStart; vtxIdx < matchEnd; vtxIdx++)
 		{
-			ImDrawVert& vert = drawList->VtxBuffer[drawList->IdxBuffer[idxIdx]];
+			ImDrawVert& vert = drawList->VtxBuffer[vtxIdx];
 			vert.col = textCol;
 			bounds.Add(vert.pos);
 		}
@@ -1504,19 +1508,28 @@ void ImSearch::HighlightSubstrings(StrView textToHighlight,
 
 		drawList->AddRectFilled(bounds.Min, bounds.Max, textBgCol);
 
-		const int count = matchEnd - matchStart;
-		drawList->PrimReserve(count, 0);
+		// Draw the glyphs again on top of the background, as quads like ImFont::RenderText
+		const int numQuads = (matchEnd - matchStart) / 4;
+		drawList->PrimReserve(numQuads * 6, 0);
 
-		for (int idxIdx = matchStart; idxIdx < matchEnd; idxIdx++)
+		for (int quad = 0; quad < numQuads; quad++)
 		{
-			drawList->PrimWriteIdx(drawList->IdxBuffer[idxIdx]);
+			const ImDrawIdx idx = static_cast<ImDrawIdx>(matchStart + quad * 4 - static_cast<int>(drawList->_CmdHeader.VtxOffset));
+			drawList->PrimWriteIdx(idx);
+			drawList->PrimWriteIdx(static_cast<ImDrawIdx>(idx + 1));
+			drawList->PrimWriteIdx(static_cast<ImDrawIdx>(idx + 2));
+			drawList->PrimWriteIdx(idx);
+			drawList->PrimWriteIdx(static_cast<ImDrawIdx>(idx + 2));
+			drawList->PrimWriteIdx(static_cast<ImDrawIdx>(idx + 3));
 		}
 	}
 }
 
 void ImSearch::HighlightSubstrings( StrView textToHighlight, ImGuiWindow* window )
 {
-	HighlightSubstrings(textToHighlight, window->DrawList, 0, window->DrawList->IdxBuffer.size());
+	window->DrawList->PushClipRect(window->InnerClipRect.Min, window->InnerClipRect.Max);
+	HighlightSubstrings(textToHighlight, window->DrawList, 0, window->DrawList->VtxBuffer.size());
+	window->DrawList->PopClipRect();
 
 	for (ImGuiWindow* child : window->DC.ChildWindows)
 	{
