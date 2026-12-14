@@ -108,6 +108,8 @@ namespace ImSearch
 
 		void Clear();
 
+		void PopBack();
+
 		bool operator==(const StringStorage& other) const;
 
 		IndexT NumOfStrings() const

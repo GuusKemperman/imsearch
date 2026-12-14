@@ -1236,6 +1236,13 @@ void ImSearch::StringStorage::Clear()
 	EndIndices.clear();
 }
 
+void ImSearch::StringStorage::PopBack()
+{
+	IM_ASSERT(NumOfStrings() > 0 && "PopBack called on an empty StringStorage");
+	EndIndices.pop_back();
+	Buffer.resize(EndIndices.empty() ? 0 : EndIndices.back());
+}
+
 bool ImSearch::StringStorage::operator==(const StringStorage& other) const
 {
 	// Early out if the size of either buffer does not match
