@@ -120,8 +120,12 @@ bool ImSearch::BeginSearch(ImSearchFlags flags)
 void ImSearch::SearchBar(const char* hint)
 {
 	LocalContext& context = GetLocalContext();
+	ImGuiContext& imContext = *ImGui::GetCurrentContext();
 
-	ImGui::SetNextItemWidth(-FLT_MIN);
+	if ((imContext.NextItemData.HasFlags & ImGuiNextItemDataFlags_HasWidth) == 0)
+	{
+		ImGui::SetNextItemWidth(-FLT_MIN);
+	}
 	ImGui::SetNextItemShortcut(ImGuiMod_Ctrl | ImGuiKey_F);
 
 	std::string& userQuery = context.Input.UserQuery;
@@ -142,7 +146,6 @@ void ImSearch::SearchBar(const char* hint)
 		}
 	}
 
-	ImGuiContext& imContext = *ImGui::GetCurrentContext();
 	const ImGuiID searchBarId = ImGui::GetID("##SearchBar");
 
 	// When the user navigates back to the search bar with the arrow keys,
