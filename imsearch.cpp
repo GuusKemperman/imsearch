@@ -780,7 +780,8 @@ void ImSearch::PropagateScoreToChildren(const Input& input, ReusableBuffers& buf
 			childIndex = input.Entries[childIndex].IndexOfNextSibling)
 		{
 			float& childScore = buffers.Scores[childIndex];
-			childScore = std::max(childScore, parentScore);
+			// Break ties in favour of children whose parent matches the query better
+			childScore = std::min(std::max(childScore, parentScore) + std::min(childScore, parentScore) * 0.01f, 1.0f);
 		}
 	}
 }
