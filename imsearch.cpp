@@ -164,6 +164,23 @@ void ImSearch::SearchBar(const char* hint)
 	const bool canAutoComplete = tokenToComplete.size() != 0
 		&& GetStringNeededToCompletePartial(tokenToComplete, context.Result.Output.PreviewText).size() != 0;
 
+	const float clearButtonSize = ImGui::GetFrameHeight();
+	const float fullWidth = ImGui::CalcItemWidth();
+	const bool showClearButton = !userQuery.empty() && fullWidth > clearButtonSize * 2.0f;
+
+	const ImVec2 frameMin = ImGui::GetCursorScreenPos();
+	const ImRect frameRect{ frameMin, { frameMin.x + fullWidth, frameMin.y + clearButtonSize } };
+
+	if (showClearButton)
+	{
+		ImGui::RenderFrame(frameRect.Min, frameRect.Max, ImGui::GetColorU32(ImGuiCol_FrameBg), true, ImGui::GetStyle().FrameRounding);
+
+		ImGui::SetNextItemWidth(fullWidth - clearButtonSize);
+		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32_BLACK_TRANS);
+		ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32_BLACK_TRANS);
+		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
+	}
+
 	ImGui::InputTextWithHint("##SearchBar",
 		hint,
 		const_cast<char*>(userQuery.c_str()),
@@ -207,6 +224,15 @@ void ImSearch::SearchBar(const char* hint)
 		},
 		&context);
 
+	if (showClearButton)
+	{
+		ImGui::PopStyleVar();
+		ImGui::PopStyleColor(2);
+
+		// Draw the navigation cursor around the whole frame, including the clear button
+		ImGui::RenderNavCursor(frameRect, searchBarId);
+	}
+
 	// Some logic for drawing the search icon
 	const ImVec2 hintSize = ImGui::CalcTextSize(hint);
 	ImRect availRect{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
@@ -231,7 +257,8 @@ void ImSearch::SearchBar(const char* hint)
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	const ImU32 disabledTextCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
 
-	if (availRect.Contains(iconRect))
+	if (!showClearButton
+		&& availRect.Contains(iconRect))
 	{
 		drawList->AddCircle(lensCentre, lensRadius, disabledTextCol);
 		drawList->AddLine(handleTopLeft, handleBottomRight, disabledTextCol);
@@ -260,6 +287,39 @@ void ImSearch::SearchBar(const char* hint)
 				drawList->AddText(completePreviewPos, disabledTextCol, previewToDisplay.begin(), previewToDisplay.end());
 			}
 		}
+	}
+
+	if (showClearButton)
+	{
+		// Users may call IsItemHovered and the like after SearchBar, those should be about the text input.
+		// Only the rect is widened, so hovering the clear button doesn't count as hovering the search bar.
+		ImGuiLastItemData searchBarItem = imContext.LastItemData;
+		searchBarItem.Rect.Max.x = frameRect.Max.x;
+
+		ImGui::SameLine(0.0f, 0.0f);
+		if (ImGui::InvisibleButton("##Clear", { clearButtonSize, clearButtonSize }))
+		{
+			userQuery.clear();
+		}
+		ImGui::SetItemTooltip("Clear");
+
+		const bool isHovered = ImGui::IsItemHovered();
+
+		const ImVec2 crossCentre = imContext.LastItemData.Rect.GetCenter();
+		const float crossHalfSize = clearButtonSize * 0.2f;
+
+		if (isHovered)
+		{
+			const ImU32 bgCol = ImGui::GetColorU32(ImGui::IsItemActive() ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered);
+			drawList->AddCircleFilled(crossCentre, clearButtonSize * 0.4f, bgCol);
+		}
+
+		const ImU32 crossCol = ImGui::GetColorU32(isHovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+
+		drawList->AddLine({ crossCentre.x - crossHalfSize, crossCentre.y - crossHalfSize }, { crossCentre.x + crossHalfSize, crossCentre.y + crossHalfSize }, crossCol);
+		drawList->AddLine({ crossCentre.x + crossHalfSize, crossCentre.y - crossHalfSize }, { crossCentre.x - crossHalfSize, crossCentre.y + crossHalfSize }, crossCol);
+
+		imContext.LastItemData = searchBarItem;
 	}
 }
 
