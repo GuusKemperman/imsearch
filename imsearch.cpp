@@ -115,7 +115,7 @@ bool ImSearch::BeginSearch(ImSearchFlags flags)
 	return true;
 }
 
-void ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
+bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 {
 	IM_ASSERT(!((flags & ImSearchBarFlags_FocusOnAppear) && (flags & ImSearchBarFlags_NoFocusOnAppear)) && "Pass either ImSearchBarFlags_FocusOnAppear or ImSearchBarFlags_NoFocusOnAppear, not both");
 	IM_ASSERT(!((flags & ImSearchBarFlags_ClearOnAppear) && (flags & ImSearchBarFlags_NoClearOnAppear)) && "Pass either ImSearchBarFlags_ClearOnAppear or ImSearchBarFlags_NoClearOnAppear, not both");
@@ -182,7 +182,7 @@ void ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
 	}
 
-	ImGui::InputTextWithHint("##SearchBar",
+	bool wasChangedByUser = ImGui::InputTextWithHint("##SearchBar",
 		hint,
 		const_cast<char*>(userQuery.c_str()),
 		userQuery.capacity() + 1,
@@ -301,6 +301,7 @@ void ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 		if (ImGui::InvisibleButton("##Clear", { clearButtonSize, clearButtonSize }))
 		{
 			userQuery.clear();
+			wasChangedByUser = true;
 		}
 		ImGui::SetItemTooltip("Clear");
 
@@ -322,6 +323,8 @@ void ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 
 		imContext.LastItemData = searchBarItem;
 	}
+
+	return wasChangedByUser;
 }
 
 void ImSearch::Submit()

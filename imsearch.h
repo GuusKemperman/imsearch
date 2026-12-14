@@ -252,7 +252,8 @@ namespace ImSearch
 	// Shows the default searchbar. Usually placed right after BeginSearch, or
 	// right after calling Submit. Ctrl+F focuses it. When its window appears,
 	// it may take keyboard focus and clear the query, see ImSearchBarFlags_FocusOnAppear.
-	IMSEARCH_API void SearchBar(const char* hint = "Search", ImSearchBarFlags flags = 0);
+	// Returns true if the user edited the query, either by typing or hitting the clear button.
+	IMSEARCH_API bool SearchBar(const char* hint = "Search", ImSearchBarFlags flags = 0);
 
 	// API for setting the user query, the text that the user has typed
 	// and is currently searching for. Used for making custom searchbars.
