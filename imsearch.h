@@ -341,7 +341,8 @@ namespace ImSearch
 	struct ScoringData
 	{
 		// The text of the searchable or synonym being scored.
-		// Guaranteed to be null-terminated.
+		// Not guaranteed to be null-terminated, always use TextLen.
+		// Does not include '##' and anything after it, like ImGui labels.
 		const char* Text{};
 		size_t TextLen{};
 	};

@@ -22,6 +22,9 @@ namespace ImSearch
 
 	static void FindStringToAppendOnAutoComplete(const Input& input, Output& output);
 
+	// Excludes '##' and anything after it, like ImGui labels
+	static StrView GetDisplayedText(StrView text);
+
 	static bool IsTokenChar(char c);
 
 	// LongestCommonSubsequence handles strings up to this length, one bit per character
@@ -742,7 +745,7 @@ void ImSearch::AssignInitialScores(const Input& input, ReusableBuffers& buffers)
 
 	for (IndexT i = 0; i < static_cast<IndexT>(input.Entries.size()); i++)
 	{
-		const StrView text = input.StringStorage[i];
+		const StrView text = GetDisplayedText(input.StringStorage[i]);
 
 		ScoringData scoreData{};
 		scoreData.Text = text.data();
@@ -904,7 +907,7 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 		}
 
 		const IndexT index = Output::GetIndex(indexAndFlag);
-		const StrView text = input.StringStorage[index];
+		const StrView text = GetDisplayedText(input.StringStorage[index]);
 		IndexT offset = 0;
 		for (StrView token = GetNextToken(text, offset); token.size() != 0; token = GetNextToken(text, offset))
 		{
@@ -915,6 +918,12 @@ void ImSearch::FindStringToAppendOnAutoComplete(const Input& input, Output& outp
 			}
 		}
 	}
+}
+
+ImSearch::StrView ImSearch::GetDisplayedText(StrView text)
+{
+	const char* textEnd = ImGui::FindRenderedTextEnd(text.begin(), text.end());
+	return { text.data(), static_cast<IndexT>(textEnd - text.data()) };
 }
 
 void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
