@@ -983,7 +983,8 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 		return rows;
 	};
 
-	if (isSearching)
+	const bool hasSeparateSearchOpenState = isSearching && (context.Flags & ImSearchFlags_NoAutoOpenDuringSearch) == 0;
+	if (hasSeparateSearchOpenState)
 	{
 		// Push a separate ID, so that the open/close state of nodes
 		// can differ depending on whether we are searching or not
@@ -1049,7 +1050,7 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 				imguiClipper.SeekCursorForItem(clipperRow);
 			}
 
-			if (isSearching)
+			if (hasSeparateSearchOpenState)
 			{
 				ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 			}
@@ -1102,7 +1103,7 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 		imguiClipper.End();
 	}
 
-	if (isSearching)
+	if (hasSeparateSearchOpenState)
 	{
 		ImGui::PopID();
 	}

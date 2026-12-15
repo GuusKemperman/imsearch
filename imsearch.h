@@ -20,6 +20,10 @@ enum ImSearchFlags_
 	// This can be used to clip trees: there is no need to flatten the tree yourself.
 	// For lists, see ImSearchListClipper, which also skips submitting items that are not visible.
 	ImSearchFlags_UseClipper = 1 << 1,
+
+	// Don't open tree nodes while searching, and keep their IDs the same whether or not the user is searching.
+	// Use this when you manage the open/closed state of your tree nodes yourself.
+	ImSearchFlags_NoAutoOpenDuringSearch = 1 << 2,
 };
 
 enum ImSearchBarFlags_
