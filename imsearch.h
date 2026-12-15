@@ -271,25 +271,28 @@ namespace ImSearch
 	//-----------------------------------------------------------------------------
 
 	// Highlights all occurrences of textToHighlight in the text drawn to the current
-	// window between BeginHighlightZone and EndHighlightZone. Can be called outside
-	// of BeginSearch/EndSearch as well. ImSearch highlights the search results by
-	// default, so you only need to call BeginHighlightZone yourself when that
-	// doesn't work, for example in a table, where each column is drawn to its own channel.
-	// Pass ImSearchFlags_NoTextHighlighting to BeginSearch and put the whole table in the zone:
+	// window, and the child windows that began in it, between BeginHighlightZone and
+	// EndHighlightZone. Can be called outside of BeginSearch/EndSearch as well.
+	// ImSearch already highlights the text drawn by your searchables, including in tables
+	// and child windows, so you only need to call BeginHighlightZone yourself for text
+	// that is not drawn by a searchable, for example a totals row below a table:
 	//
-	//	if (ImSearch::BeginSearch(ImSearchFlags_NoTextHighlighting))
+	//	if (ImSearch::BeginSearch())
 	//	{
 	//		ImSearch::SearchBar();
-	//		ImSearch::BeginHighlightZone(ImSearch::GetUserQuery());
 	//
 	//		if (ImGui::BeginTable("Table", 2))
 	//		{
 	//			// Submit your rows here
 	//			ImSearch::Submit();
+	//
+	//			ImSearch::BeginHighlightZone(ImSearch::GetUserQuery());
+	//			// Draw your totals row here
+	//			ImSearch::EndHighlightZone();
+	//
 	//			ImGui::EndTable();
 	//		}
 	//
-	//		ImSearch::EndHighlightZone();
 	//		ImSearch::EndSearch();
 	//	}
 	IMSEARCH_API void BeginHighlightZone(const char* textToHighlight);
