@@ -123,11 +123,7 @@ namespace ImSearch
 
 	struct Searchable
 	{
-		static constexpr IndexT sSynonymFlag = sNullIndex - 1;
-
 		IndexT IndexOfFirstChild = sNullIndex;
-		// IndexOfLastChild will be equal to sSynonymFlag if this is a synonym.
-		// This saves some bytes, and is safe because synonyms dont have children
 		IndexT IndexOfLastChild = sNullIndex;
 		IndexT IndexOfParent = sNullIndex;
 		IndexT IndexOfNextSibling = sNullIndex;
@@ -206,16 +202,6 @@ namespace ImSearch
 		ImSearch::Result Result{};
 		bool HasSubmitted{};
 		bool IsCollectingAllSubmissions{};
-
-		// Used for clipping in combination with a tree-node like structure.
-		// Assumption: because we open all nodes when search a tree-like structure, we can assume all entries
-		// are open. We don't display nodes that are off-screen, so there's no way for the *user* to close nodes
-		// without us knowing about it. We can therefore keep track of which entries were open or closed, and
-		// clip based on that information. This breaks in two ways:
-		// - Someone programmatically closes the tree nodes without us knowing/displaying that tree node.
-		// - The order of submitted entries change, in which case we run one frame without the clipper to figure out 
-		//   which nodes are closed.
-		std::vector<bool> WasSeenAsClosed{};
 	};
 
 	struct HighlightZoneData
@@ -297,8 +283,7 @@ namespace ImSearch
 	// [SECTION] Future API candidates
 	//-----------------------------------------------------------------------------
 
-	// Returns 0 if the user is not currently searching for anything
-	IMSEARCH_API int GetNumMatchingItems();
+	IMSEARCH_API int GetNumItemsFilteredOut();
 
 	IMSEARCH_API float GetCutoffStrength();
 
