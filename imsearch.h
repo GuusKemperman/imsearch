@@ -529,7 +529,7 @@ bool ImSearch::PushSearchable(const char* name, T&& callback)
 
 		void MoveTo(void* newAddress) override
 		{
-			new (newAddress) Wrapper(static_cast<Wrapper&&>(*this));
+			IM_PLACEMENT_NEW(newAddress) Wrapper(static_cast<Wrapper&&>(*this));
 		}
 
 		bool Push(const char* name) override
@@ -563,7 +563,7 @@ void ImSearch::PopSearchable(T&& callback)
 
 		void MoveTo(void* newAddress) override
 		{
-			new (newAddress) Wrapper(static_cast<Wrapper&&>(*this));
+			IM_PLACEMENT_NEW(newAddress) Wrapper(static_cast<Wrapper&&>(*this));
 		}
 
 		void Pop() override

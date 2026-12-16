@@ -1,17 +1,14 @@
 #pragma once
 #include "imsearch.h"
-#include "imgui.h"
 #include "imgui_internal.h"
 
 #ifndef IMGUI_DISABLE
 
 #include <cstdint>
-#include <cctype>
 
 #include <string>
 #include <vector>
 #include <stack>
-#include <algorithm>
 #include <functional>
 #include <unordered_map>
 #include <limits>

@@ -1,13 +1,12 @@
 #ifndef IMGUI_DISABLE
 
-#include "imsearch.h"
 #include "imsearch_internal.h"
-#include "imgui.h"
-#include "imgui_internal.h"
 
-#include <cstring>
+#include <algorithm>
+#include <cctype>
 #include <iterator>
 #include <memory>
+#include <utility>
 
 namespace ImSearch
 {
@@ -1058,7 +1057,7 @@ bool ImSearch::operator==(const StrView& lhs, const StrView& rhs)
 {
 	return lhs.Len == rhs.Len
 		&& ((lhs.Str == nullptr && rhs.Str == nullptr)
-			|| memcmp(lhs.Str, rhs.Str, lhs.Len) == 0);
+			|| std::memcmp(lhs.Str, rhs.Str, lhs.Len) == 0);
 }
 
 bool ImSearch::operator==(const Searchable& lhs, const Searchable& rhs)

@@ -1,14 +1,13 @@
 #ifndef IMGUI_DISABLE
 
 #include "imsearch.h"
-#include "imsearch_internal.h"
-#include "imgui.h"
 
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <string>
 #include <functional>
+#include <utility>
 
 namespace
 {
@@ -51,7 +50,7 @@ namespace
 		void Begin(const ImSearch::ScoringBeginData& beginData) override
 		{
 			const size_t len = std::min(beginData.UserQueryLen, sizeof(Filter.InputBuf) - 1);
-			memcpy(Filter.InputBuf, beginData.UserQuery, len);
+			std::memcpy(Filter.InputBuf, beginData.UserQuery, len);
 			Filter.InputBuf[len] = '\0';
 			Filter.Build();
 		}
@@ -357,10 +356,10 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 							{
 								switch (sortSpecs->Specs->ColumnUserID)
 								{
-								case Person_FirstName: return strcmp(lhs.FirstName, rhs.FirstName) > 0;
-								case Person_LastName: return strcmp(lhs.LastName, rhs.LastName) > 0;
-								case Person_Country: return strcmp(lhs.Country, rhs.Country) > 0;
-								case Person_Hobby: return strcmp(lhs.Hobby, rhs.Hobby) > 0;
+								case Person_FirstName: return std::strcmp(lhs.FirstName, rhs.FirstName) > 0;
+								case Person_LastName: return std::strcmp(lhs.LastName, rhs.LastName) > 0;
+								case Person_Country: return std::strcmp(lhs.Country, rhs.Country) > 0;
+								case Person_Hobby: return std::strcmp(lhs.Hobby, rhs.Hobby) > 0;
 								default: return false;
 								}
 							});
