@@ -1127,6 +1127,96 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 		ImGui::TreePop();
 	}
 
+	if (ImGui::TreeNode("Styling"))
+	{
+		HelpMarker("The colors of the highlighted text can be changed permanently through ImSearch::GetStyle().Colors, "
+			"or temporarily with ImSearch::PushStyleColor and ImSearch::PopStyleColor.\n\n"
+			"The text is highlighted when the results are displayed, which happens in EndSearch, "
+			"so only pop the colors after calling EndSearch.");
+
+		ImSearchStyle& style = ImSearch::GetStyle();
+		ImGui::ColorEdit4("Highlighted text", &style.Colors[ImSearchCol_TextHighlighted].x);
+		ImGui::ColorEdit4("Highlighted text background", &style.Colors[ImSearchCol_TextHighlightedBg].x);
+		if (ImGui::Button("Reset colors to defaults"))
+		{
+			style = ImSearchStyle{};
+		}
+
+		struct HighlightPreset
+		{
+			const char* Name;
+			const char* Description;
+			ImU32 Text;
+			ImU32 TextBg;
+		};
+
+		// The first preset uses the colors from the style above, so nothing is pushed for it.
+		// Most of the others are built from the ImGui style, so they follow the current theme.
+		ImVec4 opaqueWindowBg = ImGui::GetStyleColorVec4(ImGuiCol_WindowBg);
+		opaqueWindowBg.w = 1.0f;
+
+		const HighlightPreset presets[] =
+		{
+			{ "Default", "Colors only the matching text, without a background. Less visual noise in long, dense lists.",
+				0, 0 },
+			{ "Theme", "Looks like selected text in your theme, so it fits in with the rest of your UI.",
+				ImGui::GetColorU32(ImGuiCol_Text), ImGui::GetColorU32(ImGuiCol_TextSelectedBg) },
+			{ "Highlighter", "Black on yellow, like a highlighter or a browser's find-in-page. Familiar and easy to spot.",
+				IM_COL32(0, 0, 0, 255), IM_COL32(255, 255, 0, 255) },
+			{ "Muted", "Like Highlighter, but translucent, so the text keeps its color and the matches don't overpower it.",
+				ImGui::GetColorU32(ImGuiCol_Text), IM_COL32(255, 255, 0, 80) },
+			{ "High contrast", "Swaps the text and window colors, for the most contrast in any theme. Helps users with low vision.",
+				ImGui::GetColorU32(opaqueWindowBg), ImGui::GetColorU32(ImGuiCol_Text) },
+		};
+
+		static int selectedPreset = 0;
+		ImGui::TextUnformatted("Push for this search only:");
+		for (int i = 0; i < IM_ARRAYSIZE(presets); i++)
+		{
+			ImGui::SameLine();
+			ImGui::RadioButton(presets[i].Name, &selectedPreset, i);
+			ImGui::SetItemTooltip("%s", presets[i].Description);
+		}
+
+		static ImSearchFlags flags = ImSearchFlags_None;
+		ImGui::CheckboxFlags("ImSearchFlags_NoTextHighlighting", &flags, ImSearchFlags_NoTextHighlighting);
+
+		// Don't read selectedPreset again for the pop: something
+		// inside the search could change it in between.
+		const bool usePushedColors = selectedPreset != 0;
+
+		if (usePushedColors)
+		{
+			ImSearch::PushStyleColor(ImSearchCol_TextHighlighted, presets[selectedPreset].Text);
+			ImSearch::PushStyleColor(ImSearchCol_TextHighlightedBg, presets[selectedPreset].TextBg);
+		}
+
+		if (ImSearch::BeginSearch(flags))
+		{
+			ImSearch::SearchBar();
+			static bool doOnceDummy = [] { ImSearch::SetUserQuery("im"); return true; }();
+			(void)doOnceDummy;
+
+			for (const char* extension : imguiExtensions)
+			{
+				ImSearch::SearchableItem(extension,
+					[](const char* name)
+					{
+						ImGui::Selectable(name);
+					});
+			}
+
+			ImSearch::EndSearch();
+		}
+
+		if (usePushedColors)
+		{
+			ImSearch::PopStyleColor(2);
+		}
+
+		ImGui::TreePop();
+	}
+
 	ImGui::End();
 }
 
