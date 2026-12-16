@@ -77,10 +77,29 @@ namespace
 
 void ImSearch::ShowDemoWindow(bool* p_open)
 {
-	if (!ImGui::Begin("ImSearch Demo", p_open))
+	if (!ImGui::Begin("ImSearch Demo", p_open, ImGuiWindowFlags_MenuBar))
 	{
 		ImGui::End();
 		return;
+	}
+
+	if (ImGui::BeginMenuBar())
+	{
+		if (ImGui::BeginMenu("Tools"))
+		{
+#ifndef IMGUI_DISABLE_DEBUG_TOOLS
+			const bool hasDebugTools = true;
+#else
+			const bool hasDebugTools = false;
+#endif
+			if (ImGui::MenuItem("Item Picker", nullptr, false, hasDebugTools))
+			{
+				ImGui::DebugStartItemPicker();
+			}
+			ImGui::SetItemTooltip("Click on an item to break in the debugger at the code that submits it.");
+			ImGui::EndMenu();
+		}
+		ImGui::EndMenuBar();
 	}
 
 	size_t seed = static_cast<size_t>(0xbadC0ffee);
