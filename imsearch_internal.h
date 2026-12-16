@@ -179,7 +179,7 @@ namespace ImSearch
 		IndexT PopIndex = sNullIndex;
 	};
 
-	struct LocalContext
+	struct SearchData
 	{
 		ImSearchFlags Flags{};
 		ImSearch::Input Input{};
@@ -231,8 +231,8 @@ namespace ImSearch
 
 	struct ImSearchContext
 	{
-		std::unordered_map<ImGuiID, LocalContext> Contexts{};
-		std::stack<std::reference_wrapper<LocalContext>> ContextStack{};
+		std::unordered_map<ImGuiID, SearchData> Searches{};
+		std::stack<std::reference_wrapper<SearchData>> SearchStack{};
 
 		std::stack<float> CutoffStack{};
 
@@ -256,10 +256,10 @@ namespace ImSearch
 	//-----------------------------------------------------------------------------
 
 	// Some helper functions for generalising error-reporting.
-	IMSEARCH_API LocalContext& GetLocalContext();
+	IMSEARCH_API SearchData& GetCurrentSearchData();
 	IMSEARCH_API ImSearch::ImSearchContext& GetImSearchContext();
 
-	IMSEARCH_API IndexT GetCurrentItem(LocalContext& context);
+	IMSEARCH_API IndexT GetCurrentItem(SearchData& search);
 
 	// Is the context currently collecting submissions?
 	// ImSearch does not store anything the program is submitting if the user

@@ -32,7 +32,7 @@ namespace ImSearch
 	static void ClearCharMasks(StrView s, std::uint64_t* charMasks);
 	static IndexT LongestCommonSubsequence(IndexT s1Len, StrView s2, const std::uint64_t* charMasks);
 
-	static void DisplayToUser(ImSearch::LocalContext& context, const ImSearch::Result& result);
+	static void DisplayToUser(ImSearch::SearchData& search, const ImSearch::Result& result);
 
 	static bool DoDrawnGlyphsMatch(
 		const ImDrawList& drawList,
@@ -104,12 +104,12 @@ bool ImSearch::BeginSearch(ImSearchFlags flags)
 	ImGui::PushID(static_cast<int>(imId));
 
 	ImSearchContext& context = GetImSearchContext();
-	LocalContext& localContext = context.Contexts[imId];
-	context.ContextStack.emplace(localContext);
+	SearchData& search = context.Searches[imId];
+	context.SearchStack.emplace(search);
 
-	localContext.HasSubmitted = false;
-	localContext.IsCollectingAllSubmissions = !localContext.Input.UserQuery.empty();
-	localContext.Flags = flags;
+	search.HasSubmitted = false;
+	search.IsCollectingAllSubmissions = !search.Input.UserQuery.empty();
+	search.Flags = flags;
 
 	return true;
 }
@@ -119,7 +119,7 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 	IM_ASSERT(!((flags & ImSearchBarFlags_FocusOnAppear) && (flags & ImSearchBarFlags_NoFocusOnAppear)) && "Pass either ImSearchBarFlags_FocusOnAppear or ImSearchBarFlags_NoFocusOnAppear, not both");
 	IM_ASSERT(!((flags & ImSearchBarFlags_ClearOnAppear) && (flags & ImSearchBarFlags_NoClearOnAppear)) && "Pass either ImSearchBarFlags_ClearOnAppear or ImSearchBarFlags_NoClearOnAppear, not both");
 
-	LocalContext& context = GetLocalContext();
+	SearchData& search = GetCurrentSearchData();
 	ImGuiContext& imContext = *ImGui::GetCurrentContext();
 
 	if ((imContext.NextItemData.HasFlags & ImGuiNextItemDataFlags_HasWidth) == 0)
@@ -128,7 +128,7 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 	}
 	ImGui::SetNextItemShortcut(ImGuiMod_Ctrl | ImGuiKey_F);
 
-	std::string& userQuery = context.Input.UserQuery;
+	std::string& userQuery = search.Input.UserQuery;
 
 	if (ImGui::IsWindowAppearing())
 	{
@@ -162,7 +162,7 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 	// otherwise tab should move the focus to the next item, as usual.
 	const StrView tokenToComplete = GetLastToken(userQuery);
 	const bool canAutoComplete = tokenToComplete.size() != 0
-		&& GetStringNeededToCompletePartial(tokenToComplete, context.Result.Output.PreviewText).size() != 0;
+		&& GetStringNeededToCompletePartial(tokenToComplete, search.Result.Output.PreviewText).size() != 0;
 
 	const float clearButtonSize = ImGui::GetFrameHeight();
 	const float fullWidth = ImGui::CalcItemWidth();
@@ -188,8 +188,8 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 		ImGuiInputTextFlags_CallbackResize | (canAutoComplete ? ImGuiInputTextFlags_CallbackCompletion : 0),
 		+[](ImGuiInputTextCallbackData* data) -> int
 		{
-			LocalContext* capturedContext = static_cast<LocalContext*>(data->UserData);
-			std::string& capturedQuery = capturedContext->Input.UserQuery;
+			SearchData* capturedSearch = static_cast<SearchData*>(data->UserData);
+			std::string& capturedQuery = capturedSearch->Input.UserQuery;
 
 			if (data->EventFlag == ImGuiInputTextFlags_CallbackResize)
 			{
@@ -201,7 +201,7 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 			}
 			if (data->EventFlag == ImGuiInputTextFlags_CallbackCompletion)
 			{
-				const std::string& newLastToken = capturedContext->Result.Output.PreviewText;
+				const std::string& newLastToken = capturedSearch->Result.Output.PreviewText;
 
 				if (newLastToken.empty())
 				{
@@ -222,7 +222,7 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 			}
 			return 0;
 		},
-		&context);
+		&search);
 
 	if (showClearButton)
 	{
@@ -274,7 +274,7 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 
 		if (lastToken.size() != 0)
 		{
-			StrView previewToDisplay = GetStringNeededToCompletePartial(lastToken, context.Result.Output.PreviewText);
+			StrView previewToDisplay = GetStringNeededToCompletePartial(lastToken, search.Result.Output.PreviewText);
 
 			if (previewToDisplay.size() > 0)
 			{
@@ -328,42 +328,42 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 
 void ImSearch::Submit()
 {
-	LocalContext& context = GetLocalContext();
-	Result& lastValidResult = context.Result;
+	SearchData& search = GetCurrentSearchData();
+	Result& lastValidResult = search.Result;
 
-	context.Input.CutoffStrength = GetCutoffStrength();
+	search.Input.CutoffStrength = GetCutoffStrength();
 
 	ImSearchScorerBase& scorer = GetScorer();
 
 	// Assumes the compiler put the vtable at the start of the struct
 	// This should work even if RTTI is disabled
 	const void* scorerBytes = &scorer;
-	std::memcpy(&context.Input.ScorerVTable, scorerBytes, sizeof(void*));
+	std::memcpy(&search.Input.ScorerVTable, scorerBytes, sizeof(void*));
 
-	context.Input.ScorerConfigHash = scorer.GetConfigurationHash();
+	search.Input.ScorerConfigHash = scorer.GetConfigurationHash();
 
-	if (!(lastValidResult.Input == context.Input))
+	if (!(lastValidResult.Input == search.Input))
 	{
-		lastValidResult.Input = context.Input;
+		lastValidResult.Input = search.Input;
 		BringResultUpToDate(lastValidResult);
 	}
 
-	DisplayToUser(context, lastValidResult);
+	DisplayToUser(search, lastValidResult);
 
-	context.HasSubmitted = true;
-	context.Input.StringStorage.Clear();
-	context.Input.Entries.clear();
-	context.Input.Bonuses.clear();
-	context.DisplayCallbacks.clear();
-	context.CallbackStorage.Clear();
-	IM_ASSERT(context.PushStackLevel == 0 && "There were more calls to PushSearchable than to PopSearchable");
+	search.HasSubmitted = true;
+	search.Input.StringStorage.Clear();
+	search.Input.Entries.clear();
+	search.Input.Bonuses.clear();
+	search.DisplayCallbacks.clear();
+	search.CallbackStorage.Clear();
+	IM_ASSERT(search.PushStackLevel == 0 && "There were more calls to PushSearchable than to PopSearchable");
 }
 
 void ImSearch::EndSearch()
 {
-	LocalContext& localContext = GetLocalContext();
+	SearchData& search = GetCurrentSearchData();
 
-	if (!localContext.HasSubmitted)
+	if (!search.HasSubmitted)
 	{
 		Submit();
 	}
@@ -371,15 +371,15 @@ void ImSearch::EndSearch()
 	ImGui::PopID();
 
 	ImSearch::ImSearchContext& context = GetImSearchContext();
-	context.ContextStack.pop();
+	context.SearchStack.pop();
 }
 
 bool ImSearch::Internal::PushSearchable(PushCallback* callback, const char* name)
 {
-	LocalContext& context = GetLocalContext();
+	SearchData& search = GetCurrentSearchData();
 
 	IM_ASSERT(name != nullptr);
-	IM_ASSERT(!context.HasSubmitted && "Tried calling PushSearchable after EndSearch or Submit");
+	IM_ASSERT(!search.HasSubmitted && "Tried calling PushSearchable after EndSearch or Submit");
 
 	if (!CanCollectSubmissions())
 	{
@@ -397,33 +397,33 @@ bool ImSearch::Internal::PushSearchable(PushCallback* callback, const char* name
 		// So we only increment the depth if the callback returned true.
 		if (pushResult)
 		{
-			context.PushStackLevel++;
+			search.PushStackLevel++;
 		}
 
 		return pushResult;
 	}
 
-	const IndexT currentIndex = static_cast<IndexT>(context.Input.Entries.size());
+	const IndexT currentIndex = static_cast<IndexT>(search.Input.Entries.size());
 
-	context.Input.Entries.emplace_back();
-	context.Input.StringStorage.Emplace(StrView{ name });
+	search.Input.Entries.emplace_back();
+	search.Input.StringStorage.Emplace(StrView{ name });
 
 	// Note that callback can be null here, e.g. for synonyms
-	context.DisplayCallbacks.emplace_back();
+	search.DisplayCallbacks.emplace_back();
 
 	if (callback != nullptr)
 	{
-		context.DisplayCallbacks.back().PushIndex = context.CallbackStorage.Emplace(std::move(*callback));
+		search.DisplayCallbacks.back().PushIndex = search.CallbackStorage.Emplace(std::move(*callback));
 	}
 
-	if (!context.PushStack.empty())
+	if (!search.PushStack.empty())
 	{
-		Searchable& searchable = context.Input.Entries.back();
+		Searchable& searchable = search.Input.Entries.back();
 
-		const IndexT parentIndex = context.PushStack.top();
+		const IndexT parentIndex = search.PushStack.top();
 		searchable.IndexOfParent = parentIndex;
 
-		Searchable& parent = context.Input.Entries[parentIndex];
+		Searchable& parent = search.Input.Entries[parentIndex];
 
 		if (parent.IndexOfFirstChild == sNullIndex)
 		{
@@ -436,13 +436,13 @@ bool ImSearch::Internal::PushSearchable(PushCallback* callback, const char* name
 			parent.IndexOfLastChild = currentIndex;
 			IM_ASSERT(prevIndex != sNullIndex);
 
-			Searchable& prevSibling = context.Input.Entries[prevIndex];
+			Searchable& prevSibling = search.Input.Entries[prevIndex];
 			prevSibling.IndexOfNextSibling = currentIndex;
 		}
 	}
 
-	context.PushStack.emplace(currentIndex);
-	context.PushStackLevel++;
+	search.PushStack.emplace(currentIndex);
+	search.PushStackLevel++;
 	return true;
 }
 
@@ -467,10 +467,10 @@ void ImSearch::PopCutoffStrength()
 
 void ImSearch::Internal::PopSearchable(PopCallback* callback)
 {
-	LocalContext& context = GetLocalContext();
+	SearchData& search = GetCurrentSearchData();
 
-	context.PushStackLevel--;
-	IM_ASSERT(context.PushStackLevel >= 0 && "Called PopSearchable too many times!");
+	search.PushStackLevel--;
+	IM_ASSERT(search.PushStackLevel >= 0 && "Called PopSearchable too many times!");
 
 	if (!CanCollectSubmissions())
 	{
@@ -482,14 +482,14 @@ void ImSearch::Internal::PopSearchable(PopCallback* callback)
 		return;
 	}
 
-	const IndexT indexOfCurrentCategory = GetCurrentItem(context);
+	const IndexT indexOfCurrentCategory = GetCurrentItem(search);
 
 	if (callback != nullptr)
 	{
-		context.DisplayCallbacks[indexOfCurrentCategory].PopIndex = context.CallbackStorage.Emplace(std::move(*callback));
+		search.DisplayCallbacks[indexOfCurrentCategory].PopIndex = search.CallbackStorage.Emplace(std::move(*callback));
 	}
 
-	context.PushStack.pop();
+	search.PushStack.pop();
 }
 
 void ImSearch::SetRelevancyBonus(float bonus)
@@ -499,15 +499,15 @@ void ImSearch::SetRelevancyBonus(float bonus)
 		return;
 	}
 
-	LocalContext& context = GetLocalContext();
-	const IndexT indexOfCurrentCategory = GetCurrentItem(context);
+	SearchData& search = GetCurrentSearchData();
+	const IndexT indexOfCurrentCategory = GetCurrentItem(search);
 
 	// Only grow; a parent can set its bonus after its children have set theirs
-	if (context.Input.Bonuses.size() <= indexOfCurrentCategory)
+	if (search.Input.Bonuses.size() <= indexOfCurrentCategory)
 	{
-		context.Input.Bonuses.resize(indexOfCurrentCategory + 1);
+		search.Input.Bonuses.resize(indexOfCurrentCategory + 1);
 	}
-	context.Input.Bonuses[indexOfCurrentCategory] = bonus;
+	search.Input.Bonuses[indexOfCurrentCategory] = bonus;
 }
 
 void ImSearch::AddSynonym(const char* synonym)
@@ -516,10 +516,10 @@ void ImSearch::AddSynonym(const char* synonym)
 	// to add the synonym to; no point in adding
 	// synonyms at the root level, and if you did,
 	// you did something wrong.
-	LocalContext& context = GetLocalContext();
+	SearchData& search = GetCurrentSearchData();
 
-	IM_UNUSED(context);
-	IM_ASSERT(context.PushStackLevel > 0 && "AddSynonym must be called between PushSearchable and PopSearchable. See imsearch_demo.cpp");
+	IM_UNUSED(search);
+	IM_ASSERT(search.PushStackLevel > 0 && "AddSynonym must be called between PushSearchable and PopSearchable. See imsearch_demo.cpp");
 
 	if (!CanCollectSubmissions())
 	{
@@ -534,19 +534,19 @@ void ImSearch::AddSynonym(const char* synonym)
 
 void ImSearch::SetUserQuery(const char* query)
 {
-	LocalContext& context = GetLocalContext();
-	context.Input.UserQuery = std::string{ query };
+	SearchData& search = GetCurrentSearchData();
+	search.Input.UserQuery = std::string{ query };
 }
 
 const char* ImSearch::GetUserQuery()
 {
-	LocalContext& context = GetLocalContext();
-	return context.Input.UserQuery.c_str();
+	SearchData& search = GetCurrentSearchData();
+	return search.Input.UserQuery.c_str();
 }
 
 bool ImSearch::IsUserSearching()
 {
-	return !GetLocalContext().Input.UserQuery.empty();
+	return !GetCurrentSearchData().Input.UserQuery.empty();
 }
 
 ImSearchStyle& ImSearch::GetStyle()
@@ -822,12 +822,12 @@ ImSearch::StrView ImSearch::GetDisplayedText(StrView text)
 	return { text.data(), static_cast<IndexT>(textEnd - text.data()) };
 }
 
-void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
+void ImSearch::DisplayToUser(SearchData& search, const Result& result)
 {
 	const std::string& userQuery = result.Input.UserQuery;
 	const bool isUserSearching = !userQuery.empty();
 
-	const bool hasSeparateSearchOpenState = isUserSearching && (context.Flags & ImSearchFlags_NoAutoOpenDuringSearch) == 0;
+	const bool hasSeparateSearchOpenState = isUserSearching && (search.Flags & ImSearchFlags_NoAutoOpenDuringSearch) == 0;
 	if (hasSeparateSearchOpenState)
 	{
 		// Push a separate ID, so that the open/close state of nodes
@@ -837,7 +837,7 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 
 	const std::vector<IndexT>& displayOrder = result.Output.DisplayOrder;
 
-	const bool hasHighlighting = isUserSearching && (context.Flags & ImSearchFlags_NoTextHighlighting) == 0;
+	const bool hasHighlighting = isUserSearching && (search.Flags & ImSearchFlags_NoTextHighlighting) == 0;
 	if (hasHighlighting)
 	{
 		BeginHighlightZone(userQuery.c_str());
@@ -847,13 +847,13 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 	{
 		const IndexT index = Output::GetIndex(*it);
 
-		const DisplayCallbacks& callbacks = context.DisplayCallbacks[index];
+		const DisplayCallbacks& callbacks = search.DisplayCallbacks[index];
 
 		if (Output::IsEnd(*it))
 		{
 			if (callbacks.PopIndex != sNullIndex)
 			{
-				Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(context.CallbackStorage.GetCallback(callbacks.PopIndex));
+				Internal::PopCallback& popper = static_cast<Internal::PopCallback&>(search.CallbackStorage.GetCallback(callbacks.PopIndex));
 				popper.Pop();
 			}
 			continue;
@@ -869,7 +869,7 @@ void ImSearch::DisplayToUser(LocalContext& context, const Result& result)
 			ImGui::SetNextItemOpen(true, ImGuiCond_Once);
 		}
 
-		Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(context.CallbackStorage.GetCallback(callbacks.PushIndex));
+		Internal::PushCallback& pusher = static_cast<Internal::PushCallback&>(search.CallbackStorage.GetCallback(callbacks.PushIndex));
 		const StrView text = result.Input.StringStorage[index];
 
 		if (pusher.Push(text.data()))
@@ -1079,11 +1079,11 @@ bool ImSearch::operator==(const Input& lhs, const Input& rhs)
 		&& std::equal_to<float>{}(lhs.CutoffStrength, rhs.CutoffStrength); // Avoids -Wfloat-equal warning
 }
 
-ImSearch::LocalContext& ImSearch::GetLocalContext()
+ImSearch::SearchData& ImSearch::GetCurrentSearchData()
 {
 	ImSearch::ImSearchContext& context = GetImSearchContext();
-	IM_ASSERT(!context.ContextStack.empty() && "Not currently in between a ImSearch::BeginSearch and ImSearch::EndSearch");
-	return context.ContextStack.top();
+	IM_ASSERT(!context.SearchStack.empty() && "Not currently in between a ImSearch::BeginSearch and ImSearch::EndSearch");
+	return context.SearchStack.top();
 }
 
 ImSearch::ImSearchContext& ImSearch::GetImSearchContext()
@@ -1093,16 +1093,16 @@ ImSearch::ImSearchContext& ImSearch::GetImSearchContext()
 	return *context;
 }
 
-ImSearch::IndexT ImSearch::GetCurrentItem(ImSearch::LocalContext& context)
+ImSearch::IndexT ImSearch::GetCurrentItem(ImSearch::SearchData& search)
 {
-	IM_ASSERT(!context.PushStack.empty() && "No active object; can only be called after PushSearchable");
-	IM_ASSERT(!context.HasSubmitted && "No active object; Submit (or EndSearch) has already been called");
-	return context.PushStack.top();
+	IM_ASSERT(!search.PushStack.empty() && "No active object; can only be called after PushSearchable");
+	IM_ASSERT(!search.HasSubmitted && "No active object; Submit (or EndSearch) has already been called");
+	return search.PushStack.top();
 }
 
 bool ImSearch::CanCollectSubmissions()
 {
-	return GetLocalContext().IsCollectingAllSubmissions;
+	return GetCurrentSearchData().IsCollectingAllSubmissions;
 }
 
 ImSearch::ImSearchScorerBase& ImSearch::GetScorer()
@@ -1113,8 +1113,8 @@ ImSearch::ImSearchScorerBase& ImSearch::GetScorer()
 
 float ImSearch::GetScore(size_t index)
 {
-	LocalContext& context = GetLocalContext();
-	auto& scores = context.Result.Buffers.Scores;
+	SearchData& search = GetCurrentSearchData();
+	auto& scores = search.Result.Buffers.Scores;
 
 	if (index >= scores.size())
 	{
@@ -1126,8 +1126,8 @@ float ImSearch::GetScore(size_t index)
 
 size_t ImSearch::GetDisplayOrderEntry(size_t index)
 {
-	LocalContext& context = GetLocalContext();
-	auto& displayOrder = context.Result.Output.DisplayOrder;
+	SearchData& search = GetCurrentSearchData();
+	auto& displayOrder = search.Result.Output.DisplayOrder;
 
 	if (index >= displayOrder.size())
 	{
@@ -1138,8 +1138,8 @@ size_t ImSearch::GetDisplayOrderEntry(size_t index)
 
 int ImSearch::GetNumItemsFilteredOut()
 {
-	const LocalContext& context = GetLocalContext();
-	const auto& displayOrder = context.Result.Output.DisplayOrder;
+	const SearchData& search = GetCurrentSearchData();
+	const auto& displayOrder = search.Result.Output.DisplayOrder;
 
 	int numInDisplayOrder{};
 
@@ -1147,7 +1147,7 @@ int ImSearch::GetNumItemsFilteredOut()
 	{
 		numInDisplayOrder += !Output::IsEnd(flagAndIndex);
 	}
-	const int numSubmitted = static_cast<int>(context.Result.Input.Entries.size());
+	const int numSubmitted = static_cast<int>(search.Result.Input.Entries.size());
 	IM_ASSERT(numInDisplayOrder <= numSubmitted);
 
 	return numSubmitted - numInDisplayOrder;
@@ -1161,12 +1161,12 @@ float ImSearch::GetCutoffStrength()
 
 void ImSearch::SetPreviewText(const char* preview)
 {
-	GetLocalContext().Result.Output.PreviewText = std::string{ preview };
+	GetCurrentSearchData().Result.Output.PreviewText = std::string{ preview };
 }
 
 const char* ImSearch::GetPreviewText()
 {
-	return GetLocalContext().Result.Output.PreviewText.c_str();
+	return GetCurrentSearchData().Result.Output.PreviewText.c_str();
 }
 
 void ImSearch::BeginHighlightZone(const char* textToHighlight)
