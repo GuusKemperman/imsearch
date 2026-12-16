@@ -266,8 +266,6 @@ namespace ImSearch
 	// is not actively searching, for performance and memory reasons.
 	IMSEARCH_API bool CanCollectSubmissions();
 
-	IMSEARCH_API ImSearch::ImSearchScorerBase& GetScorer();
-
 	//-----------------------------------------------------------------------------
 	// [SECTION] Testing
 	//-----------------------------------------------------------------------------

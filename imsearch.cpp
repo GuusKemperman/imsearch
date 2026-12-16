@@ -322,7 +322,7 @@ void ImSearch::Submit()
 
 	search.Input.CutoffStrength = GetCutoffStrength();
 
-	ImSearchScorerBase& scorer = GetScorer();
+	ImSearchScorerBase& scorer = GetCurrentScorer();
 
 	// Assumes the compiler put the vtable at the start of the struct
 	// This should work even if RTTI is disabled
@@ -598,6 +598,12 @@ void ImSearch::PopScorer(int count)
 	}
 }
 
+ImSearch::ImSearchScorerBase& ImSearch::GetCurrentScorer()
+{
+	ImSearchContext& context = GetImSearchContext();
+	return context.ScorersStack.empty() ? context.DefaultScorer : context.ScorersStack.top().get();
+}
+
 //-----------------------------------------------------------------------------
 // [SECTION] Definitions from static functions
 //-----------------------------------------------------------------------------
@@ -615,9 +621,7 @@ void ImSearch::AssignInitialScores(const Input& input, ReusableBuffers& buffers)
 {
 	buffers.Scores.resize(input.Entries.size());
 
-	ImSearchContext& context = GetImSearchContext();
-
-	ImSearchScorerBase& scorer = context.ScorersStack.empty() ? context.DefaultScorer : context.ScorersStack.top().get();
+	ImSearchScorerBase& scorer = GetCurrentScorer();
 
 	{
 		ScoringBeginData beginData{};
@@ -1087,12 +1091,6 @@ ImSearch::IndexT ImSearch::GetCurrentItem(ImSearch::SearchData& search)
 bool ImSearch::CanCollectSubmissions()
 {
 	return GetCurrentSearchData().IsCollectingAllSubmissions;
-}
-
-ImSearch::ImSearchScorerBase& ImSearch::GetScorer()
-{
-	ImSearchContext& context = GetImSearchContext();
-	return context.ScorersStack.empty() ? context.DefaultScorer : context.ScorersStack.top().get();
 }
 
 float ImSearch::GetScore(size_t index)

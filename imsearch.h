@@ -446,6 +446,10 @@ namespace ImSearch
 	// Undo PushScorer. Undo multiple pushes at once by increasing count.
 	IMSEARCH_API void PopScorer(int count = 1);
 
+	// Returns the scorer that searches will use: the most recently pushed
+	// scorer, or ImSearch's default fuzzy scorer if none was pushed.
+	IMSEARCH_API ImSearchScorerBase& GetCurrentScorer();
+
 	//-----------------------------------------------------------------------------
 	// [SECTION] Demo
 	//-----------------------------------------------------------------------------
