@@ -6,7 +6,7 @@
 #define IMSEARCH_API IMGUI_API
 #endif
 
-typedef int ImSearchCol;               // -> enum ImSearchCol_
+typedef int ImSearchCol;				// -> enum ImSearchCol_
 typedef int ImSearchFlags;				// -> enum ImSearchFlags_     // Flags: for BeginSearch()
 typedef int ImSearchBarFlags;			// -> enum ImSearchBarFlags_  // Flags: for SearchBar()
 
