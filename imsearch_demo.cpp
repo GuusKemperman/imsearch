@@ -157,9 +157,10 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 
 			ImGui::SetNextItemWidth(-FLT_MIN);
 
-			const float spaceWidth = ImGui::CalcTextSize(" ").x;
+			// Assumes there is a monospaced font
+			const float characterWidth = ImGui::CalcTextSize(" ").x;
 			const float searchbarWidth = ImGui::GetContentRegionAvail().x;
-			const int totalNumCharacters = static_cast<int>(searchbarWidth / spaceWidth);
+			const int totalNumCharacters = static_cast<int>(searchbarWidth / characterWidth);
 
 			const int timeAsInt = static_cast<int>(ImGui::GetTime() * 10.0);
 
