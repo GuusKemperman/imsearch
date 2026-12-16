@@ -13,6 +13,8 @@ typedef int ImSearchBarFlags;			// -> enum ImSearchBarFlags_  // Flags: for Sear
 enum ImSearchFlags_
 {
 	ImSearchFlags_None = 0,
+
+	// Don't highlight the parts of your searchables' text that match the user's query.
 	ImSearchFlags_NoTextHighlighting = 1 << 0,
 
 	// Don't open tree nodes while searching, and keep their IDs the same whether or not the user is searching.
@@ -26,16 +28,24 @@ enum ImSearchBarFlags_
 
 	// By default, SearchBar takes keyboard focus and clears the query when its window appears,
 	// but only if the window is a popup or inside one, such as a combo or a menu.
-	// Use these flags to change that for one of the two, regardless of the window.
-	// For example, a combo whose query is saved in your settings can pass ImSearchBarFlags_NoClearOnAppear,
-	// and a regular window that is opened only to search can pass ImSearchBarFlags_FocusOnAppear.
+	// The flags below change that for focusing or for clearing, regardless of the window.
+
+	// Always take keyboard focus when the window appears, even if it is not a popup.
+	// For example, for a regular window that is opened only to search.
 	ImSearchBarFlags_FocusOnAppear = 1 << 0,
+
+	// Never take keyboard focus when the window appears, even if it is a popup.
 	ImSearchBarFlags_NoFocusOnAppear = 1 << 1,
+
+	// Always clear the query when the window appears, even if it is not a popup.
 	ImSearchBarFlags_ClearOnAppear = 1 << 2,
+
+	// Never clear the query when the window appears, even if it is a popup.
+	// For example, for a combo whose query is saved in your settings.
 	ImSearchBarFlags_NoClearOnAppear = 1 << 3,
 };
 
-// Plot styling colors.
+// Style colors, used to index ImSearchStyle::Colors and for ImSearch::PushStyleColor.
 enum ImSearchCol_
 {
 	// item styling colors
@@ -44,7 +54,8 @@ enum ImSearchCol_
 	ImSearchCol_COUNT
 };
 
-// Plot style structure
+// Style of ImSearch, like ImGuiStyle. Access it through ImSearch::GetStyle(),
+// or temporarily change a color with ImSearch::PushStyleColor and ImSearch::PopStyleColor.
 struct ImSearchStyle
 {
 	// style colors
@@ -105,9 +116,18 @@ namespace ImSearch
 	IMSEARCH_API bool BeginSearch(ImSearchFlags flags = 0);
 
 	// Only call EndSearch() if BeginSearch() returns true! Typically called at the end
-	// of an if statement conditioned on BeginSearch(). See example above.
-	// Calls Submit, if Submit was not already explicitly called by the user.
-	// See documentation for Submit below.
+	// of an if statement conditioned on BeginSearch():
+	//
+	//	if (ImSearch::BeginSearch())
+	//	{
+	//		ImSearch::SearchBar();
+	//		// Add your searchables here
+	//		ImSearch::EndSearch();
+	//	}
+	//
+	// Calls Submit if you did not already call it yourself, which invokes the callbacks
+	// of your searchables. Call Submit yourself if they must be invoked at a specific point,
+	// such as inside a child window.
 	IMSEARCH_API void EndSearch();
 
 	// ImSearch is free to invoke your callbacks anywhere between you submitting them,
@@ -142,7 +162,7 @@ namespace ImSearch
 	IMSEARCH_API void Submit();
 
 	//-----------------------------------------------------------------------------
-	// [SECTION] Submitting Searchables
+	// [SECTION] Adding Searchables
 	//-----------------------------------------------------------------------------
 
 	// Add a searchable with a callback, wrapping some ImGui function calls, for example:
@@ -168,10 +188,10 @@ namespace ImSearch
 	// If this function returns true, PopSearchable() MUST
 	// be called! You are encouraged to use the following convention:
 	//
-	// if (PushSearchable("Hello world!", [](const char* name) { return ImGui::TreeNode(name); })
-	// {
-	//		PopSearchable([](){ ImGui::TreePop(); });
-	// }
+	//	if (ImSearch::PushSearchable("Hello world!", [](const char* name) { return ImGui::TreeNode(name); }))
+	//	{
+	//		ImSearch::PopSearchable([](){ ImGui::TreePop(); });
+	//	}
 	//
 	// The provided callback function should return true if the 'children' should also be
 	// displayed, similar to ImGui's TreeNodes.
@@ -188,13 +208,27 @@ namespace ImSearch
 	bool PushSearchable(const char* name, T&& callback);
 
 	// Only call PopSearchable() if PushSearchable() returns true! Typically called at the end
-	// of an if statement conditioned on PushSearchable(). See example above PushSearchable.
+	// of an if statement conditioned on PushSearchable(). Use this overload when your widget
+	// needs no ImGui calls to 'end' it, such as a Selectable:
+	//
+	//	if (ImSearch::PushSearchable("Hello world!", [](const char* name) { ImGui::Selectable(name); return true; }))
+	//	{
+	//		ImSearch::AddSynonym("Hi");
+	//		ImSearch::PopSearchable();
+	//	}
 	IMSEARCH_API void PopSearchable();
 
 	// Only call PopSearchable() if PushSearchable() returns true! Typically called at the end
-	// of an if statement conditioned on PushSearchable(). 
+	// of an if statement conditioned on PushSearchable().
 	// You can use a callback for wrapping all the ImGui calls needed for 'ending' your widget,
-	// a common example being `ImGui::TreePop()`, see example above PushSearchable.
+	// a common example being `ImGui::TreePop()`:
+	//
+	//	if (ImSearch::PushSearchable("Hello world!", [](const char* name) { return ImGui::TreeNode(name); }))
+	//	{
+	//		ImSearch::PopSearchable([](){ ImGui::TreePop(); });
+	//	}
+	//
+	// The callback is only invoked if the callback passed to PushSearchable returned true.
 	//
 	// Callback is an object or function pointer with a function of the form: void Func().
 	template<typename T>
@@ -208,9 +242,11 @@ namespace ImSearch
 	// is not displayed to the user. Note that the relevancy of items 
 	// is within the range of 0.0f to 1.0f. (unless you are using SetRelevancyBonus).
 	// 
-	// The default cut off strength is sDefaultCutoffStrength (see imsearch_internal.h).
+	// The default cut off strength is 0.5f. The new value lasts until the matching
+	// call to PopCutoffStrength.
 	IMSEARCH_API void PushCutoffStrength(float value);
 
+	// Undo PushCutoffStrength, restoring the previous cutoff strength.
 	IMSEARCH_API void PopCutoffStrength();
 
 	// You can artificially increase the relevancy for items you think might
@@ -303,20 +339,21 @@ namespace ImSearch
 	// [SECTION] Styling
 	//-----------------------------------------------------------------------------
 
-	// Like ImGui, all style colors are stored in indexable array in ImSearchStyle. 
-	// You can permanently modify these values through GetStyle().Colors, or 
-	// temporarily modify them with Push/Pop functions below.
-
+	// Returns the style of the current context. Like ImGui, all style colors are stored
+	// in an array indexable with ImSearchCol_. Modify them permanently through GetStyle().Colors,
+	// or temporarily with PushStyleColor and PopStyleColor.
 	IMSEARCH_API ImSearchStyle& GetStyle();
 
+	// Returns a style color as a packed ImU32, multiplied by ImGui's global alpha and alpha_mul.
+	// Respects colors pushed with PushStyleColor.
 	IMSEARCH_API ImU32 GetColorU32(ImSearchCol idx, float alpha_mul = 1.0f);
+
+	// Returns a style color as stored in GetStyle().Colors, without applying any alpha.
+	// Respects colors pushed with PushStyleColor.
 	IMSEARCH_API const ImVec4& GetStyleColorVec4(ImSearchCol idx);
 
-	// Use PushStyleX to temporarily modify your ImSearchStyle. The modification
-	// will last until the matching call to PopStyleX. You MUST call a pop for
-	// every push, otherwise you will leak memory! This behaves just like ImGui.
-
-	// Temporarily modify a style color. Don't forget to call PopStyleColor!
+	// Temporarily modify a style color, just like ImGui::PushStyleColor. The modification
+	// lasts until the matching call to PopStyleColor. You MUST call PopStyleColor for every push!
 	IMSEARCH_API void PushStyleColor(ImSearchCol idx, ImU32 col);
 	IMSEARCH_API void PushStyleColor(ImSearchCol idx, const ImVec4& col);
 
@@ -327,10 +364,7 @@ namespace ImSearch
 	// [SECTION] Scorers
 	//-----------------------------------------------------------------------------
 
-	// A scorer decides how relevant each searchable is to the user's query.
-	// By default, ImSearch uses its own fuzzy scorer. You can replace it with
-	// your own by deriving from ImSearchScorerBase and using PushScorer/PopScorer.
-
+	// Passed to ImSearchScorerBase::Begin, before any searchables are scored.
 	struct ScoringBeginData
 	{
 		// String is guaranteed to stay alive until ImSearchScorerBase::End is called
@@ -339,6 +373,7 @@ namespace ImSearch
 		size_t UserQueryLen{};
 	};
 
+	// Passed to ImSearchScorerBase::Score, once for every searchable and synonym.
 	struct ScoringData
 	{
 		// The text of the searchable or synonym being scored.
@@ -348,7 +383,9 @@ namespace ImSearch
 		size_t TextLen{};
 	};
 
-	// Base class for custom scorers, can see PushScorer and PopScorer.
+	// Base class for custom scorers. A scorer decides how relevant each searchable
+	// is to the user's query. By default, ImSearch uses its own fuzzy scorer. Replace it
+	// with your own by deriving from this class and passing an instance to PushScorer.
 	class ImSearchScorerBase
 	{
 	public:
