@@ -164,18 +164,21 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 	const bool canAutoComplete = tokenToComplete.size() != 0
 		&& GetStringNeededToCompletePartial(tokenToComplete, search.Result.Output.PreviewText).size() != 0;
 
-	const float clearButtonSize = ImGui::GetFrameHeight();
+	const float iconSize = ImGui::GetFrameHeight();
 	const float fullWidth = ImGui::CalcItemWidth();
-	const bool showClearButton = !userQuery.empty() && fullWidth > clearButtonSize * 2.0f;
+	const float hintWidth = ImGui::CalcTextSize(hint).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+
+	const bool showIcon = fullWidth - hintWidth >= iconSize;
+	const bool showClearButton = showIcon && !userQuery.empty();
 
 	const ImVec2 frameMin = ImGui::GetCursorScreenPos();
-	const ImRect frameRect{ frameMin, { frameMin.x + fullWidth, frameMin.y + clearButtonSize } };
+	const ImRect frameRect{ frameMin, { frameMin.x + fullWidth, frameMin.y + iconSize } };
 
 	if (showClearButton)
 	{
 		ImGui::RenderFrame(frameRect.Min, frameRect.Max, ImGui::GetColorU32(ImGuiCol_FrameBg), true, ImGui::GetStyle().FrameRounding);
 
-		ImGui::SetNextItemWidth(fullWidth - clearButtonSize);
+		ImGui::SetNextItemWidth(fullWidth - iconSize);
 		ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32_BLACK_TRANS);
 		ImGui::PushStyleColor(ImGuiCol_NavCursor, IM_COL32_BLACK_TRANS);
 		ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
@@ -233,36 +236,8 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 		ImGui::RenderNavCursor(frameRect, searchBarId);
 	}
 
-	// Some logic for drawing the search icon
-	const ImVec2 hintSize = ImGui::CalcTextSize(hint);
-	ImRect availRect{ ImGui::GetItemRectMin(), ImGui::GetItemRectMax() };
-	availRect.Min.x += hintSize.x + ImGui::GetStyle().FramePadding.x * 2.0f;
-	availRect.Max.x = std::max(availRect.Min.x, availRect.Max.x);
-
-	const float barHalfHeight = availRect.GetHeight() * .5f;
-	const ImVec2 iconCentre = { availRect.Max.x - barHalfHeight, (availRect.Min.y + availRect.Max.y) * 0.5f };
-
-	const float lensRadius = barHalfHeight * .5f;
-	const ImVec2 lensCentre = { iconCentre.x - barHalfHeight * .2f, iconCentre.y - barHalfHeight * .2f };
-
-	const float handleLength = barHalfHeight * .4f;
-	static constexpr float halfSqrt2 = 0.707106781187f;
-
-	const ImVec2 handleTopLeft = { lensCentre.x + lensRadius * halfSqrt2, lensCentre.y + lensRadius * halfSqrt2 };
-	const ImVec2 handleBottomRight = { handleTopLeft.x + handleLength, handleTopLeft.y + handleLength };
-
-	const ImVec2 iconTopLeft{ lensCentre.x - lensRadius, lensCentre.y - lensRadius };
-	const ImRect iconRect{ iconTopLeft, handleBottomRight };
-
 	ImDrawList* drawList = ImGui::GetWindowDrawList();
 	const ImU32 disabledTextCol = ImGui::GetColorU32(ImGuiCol_TextDisabled);
-
-	if (!showClearButton
-		&& availRect.Contains(iconRect))
-	{
-		drawList->AddCircle(lensCentre, lensRadius, disabledTextCol);
-		drawList->AddLine(handleTopLeft, handleBottomRight, disabledTextCol);
-	}
 
 	if (!userQuery.empty()
 		&& ImGui::IsItemFocused())
@@ -289,6 +264,8 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 		}
 	}
 
+	const ImVec2 iconCentre{ frameRect.Max.x - iconSize * 0.5f, frameRect.GetCenter().y };
+
 	if (showClearButton)
 	{
 		// Users may call IsItemHovered and the like after SearchBar, those should be about the text input.
@@ -297,7 +274,7 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 		searchBarItem.Rect.Max.x = frameRect.Max.x;
 
 		ImGui::SameLine(0.0f, 0.0f);
-		if (ImGui::InvisibleButton("##Clear", { clearButtonSize, clearButtonSize }))
+		if (ImGui::InvisibleButton("##Clear", { iconSize, iconSize }))
 		{
 			userQuery.clear();
 			wasChangedByUser = true;
@@ -306,21 +283,33 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 
 		const bool isHovered = ImGui::IsItemHovered();
 
-		const ImVec2 crossCentre = imContext.LastItemData.Rect.GetCenter();
-		const float crossHalfSize = clearButtonSize * 0.2f;
-
 		if (isHovered)
 		{
 			const ImU32 bgCol = ImGui::GetColorU32(ImGui::IsItemActive() ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered);
-			drawList->AddCircleFilled(crossCentre, clearButtonSize * 0.4f, bgCol);
+			drawList->AddCircleFilled(iconCentre, iconSize * 0.4f, bgCol);
 		}
 
 		const ImU32 crossCol = ImGui::GetColorU32(isHovered ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+		const float crossHalfSize = iconSize * 0.2f;
 
-		drawList->AddLine({ crossCentre.x - crossHalfSize, crossCentre.y - crossHalfSize }, { crossCentre.x + crossHalfSize, crossCentre.y + crossHalfSize }, crossCol);
-		drawList->AddLine({ crossCentre.x + crossHalfSize, crossCentre.y - crossHalfSize }, { crossCentre.x - crossHalfSize, crossCentre.y + crossHalfSize }, crossCol);
+		drawList->AddLine({ iconCentre.x - crossHalfSize, iconCentre.y - crossHalfSize }, { iconCentre.x + crossHalfSize, iconCentre.y + crossHalfSize }, crossCol);
+		drawList->AddLine({ iconCentre.x + crossHalfSize, iconCentre.y - crossHalfSize }, { iconCentre.x - crossHalfSize, iconCentre.y + crossHalfSize }, crossCol);
 
 		imContext.LastItemData = searchBarItem;
+	}
+	else if (showIcon)
+	{
+		const float lensRadius = iconSize * 0.25f;
+		const ImVec2 lensCentre{ iconCentre.x - iconSize * 0.1f, iconCentre.y - iconSize * 0.1f };
+
+		static constexpr float halfSqrt2 = 0.707106781187f;
+		const float handleLength = iconSize * 0.2f;
+
+		const ImVec2 handleTopLeft{ lensCentre.x + lensRadius * halfSqrt2, lensCentre.y + lensRadius * halfSqrt2 };
+		const ImVec2 handleBottomRight{ handleTopLeft.x + handleLength, handleTopLeft.y + handleLength };
+
+		drawList->AddCircle(lensCentre, lensRadius, disabledTextCol);
+		drawList->AddLine(handleTopLeft, handleBottomRight, disabledTextCol);
 	}
 
 	return wasChangedByUser;
