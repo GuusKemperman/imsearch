@@ -1004,16 +1004,14 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 
 			for (auto& nameAndBonus : namesAndBonuses)
 			{
-				if (ImSearch::PushSearchable(nameAndBonus.first,
+				ImSearch::SearchableItem(nameAndBonus.first,
 					[&](const char* name)
 					{
 						ImGui::SliderFloat(name, &nameAndBonus.second, -1.0f, 1.0f);
-						return false;
-					}))
-				{
-					ImSearch::SetRelevancyBonus(nameAndBonus.second);
-					ImSearch::PopSearchable();
-				}
+					});
+
+				// Added to the most recently pushed searchable, so this also works after SearchableItem
+				ImSearch::AddRelevancyBonus(nameAndBonus.second);
 			}
 
 			ImSearch::EndSearch();
@@ -1065,13 +1063,11 @@ void ImSearch::ShowDemoWindow(bool* p_open)
 				ImSearch::PopSearchable();
 			}
 
-			if (ImSearch::PushSearchable("Class", selectableCallback))
-			{
-				ImSearch::AddSynonym("Type");
-				ImSearch::AddSynonym("Struct");
-
-				ImSearch::PopSearchable();
-			}
+			// Synonyms are added to the most recently pushed searchable,
+			// so they can also follow a SearchableItem
+			ImSearch::SearchableItem("Class", selectableCallback);
+			ImSearch::AddSynonym("Type");
+			ImSearch::AddSynonym("Struct");
 
 			ImSearch::EndSearch();
 		}

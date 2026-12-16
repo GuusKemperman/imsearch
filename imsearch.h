@@ -240,7 +240,7 @@ namespace ImSearch
 
 	// Anything that has a relevancy score below the cutoff strength 
 	// is not displayed to the user. Note that the relevancy of items 
-	// is within the range of 0.0f to 1.0f. (unless you are using SetRelevancyBonus).
+	// is within the range of 0.0f to 1.0f. (unless you are using AddRelevancyBonus).
 	// 
 	// The default cut off strength is 0.5f. The new value lasts until the matching
 	// call to PopCutoffStrength.
@@ -254,18 +254,18 @@ namespace ImSearch
 	//
 	// You could, for example, give priority to more commonly referenced functions:
 	//
-	//	if (ImSearch::PushSearchable(func.name, &DisplayFuncWidget))
-	//	{
-	//		float frequency = func.timesUsedInCodebase / gTotalFunctionsUsedInCodeBase;
-	//		ImSearch::SetRelevancyBonus(frequency);
-	//		ImSearch::PopSearchable();
-	//	}
+	//	ImSearch::SearchableItem(func.name, &DisplayFuncWidget);
+	//	float frequency = func.timesUsedInCodebase / gTotalFunctionsUsedInCodeBase;
+	//	ImSearch::AddRelevancyBonus(frequency);
+	//
+	// The bonus is added to the most recently pushed searchable, even if it has
+	// already been popped. Multiple calls add up.
 	//
 	// ImSearch places no restrictions on the range of your provided bonus,
 	// but keep in mind the 'default' relevancy of items, as scored by ImSearch,
 	// is within the range of 0.0f to 1.0f. Normalization is encouraged, to avoid
 	// your bonus dwarfing the similarity score of the text.
-	IMSEARCH_API void SetRelevancyBonus(float bonus);
+	IMSEARCH_API void AddRelevancyBonus(float bonus);
 
 	// You can add synonyms using the following syntax: 
 	//

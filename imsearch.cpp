@@ -483,7 +483,7 @@ void ImSearch::Internal::PopSearchable(PopCallback* callback)
 	search.PushStack.pop();
 }
 
-void ImSearch::SetRelevancyBonus(float bonus)
+void ImSearch::AddRelevancyBonus(float bonus)
 {
 	if (!CanCollectSubmissions())
 	{
@@ -491,14 +491,11 @@ void ImSearch::SetRelevancyBonus(float bonus)
 	}
 
 	SearchData& search = GetCurrentSearchData();
-	const IndexT indexOfCurrentCategory = GetCurrentItem(search);
+	IM_ASSERT(!search.Input.Entries.empty() && "AddRelevancyBonus must be called after PushSearchable or SearchableItem");
 
-	// Only grow; a parent can set its bonus after its children have set theirs
-	if (search.Input.Bonuses.size() <= indexOfCurrentCategory)
-	{
-		search.Input.Bonuses.resize(indexOfCurrentCategory + 1);
-	}
-	search.Input.Bonuses[indexOfCurrentCategory] = bonus;
+	// Added to the most recently pushed searchable, even if it was already popped
+	search.Input.Bonuses.resize(search.Input.Entries.size());
+	search.Input.Bonuses.back() += bonus;
 }
 
 void ImSearch::AddSynonym(const char* synonym)
@@ -511,7 +508,7 @@ void ImSearch::AddSynonym(const char* synonym)
 	// Ensure there is an item to add the synonym to;
 	// no point in adding synonyms at the root level,
 	// and if you did, you did something wrong.
-	IM_ASSERT(!GetCurrentSearchData().Input.Entries.empty() && "AddSynonym must be called after PushSearchable or SearchableItem. See imsearch_demo.cpp");
+	IM_ASSERT(!GetCurrentSearchData().Input.Entries.empty() && "AddSynonym must be called after PushSearchable or SearchableItem");
 
 	if (Internal::PushSearchable(nullptr, synonym))
 	{
