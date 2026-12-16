@@ -277,6 +277,12 @@ namespace ImSearch
 	//		ImSearch::PopSearchable();
 	//	}
 	//
+	// The synonym is added to the most recently pushed searchable, even if it
+	// has already been popped. This also works for SearchableItem:
+	//
+	//	ImSearch::SearchableItem("Array", selectableCallback);
+	//	ImSearch::AddSynonym("List");
+	//
 	IMSEARCH_API void AddSynonym(const char* synonym);
 
 	//-----------------------------------------------------------------------------
