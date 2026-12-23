@@ -43,6 +43,11 @@ enum ImSearchBarFlags_
 	// Never clear the query when the window appears, even if it is a popup.
 	// For example, for a combo whose query is saved in your settings.
 	ImSearchBarFlags_NoClearOnAppear = 1 << 3,
+
+	// Don't focus the search bar when the user presses Ctrl+F.
+	// For example, when your application already uses Ctrl+F for something else.
+	// To use a different shortcut, call ImGui::SetNextItemShortcut before SearchBar.
+	ImSearchBarFlags_NoShortcut = 1 << 4,
 };
 
 // Style colors, used to index ImSearchStyle::Colors and for ImSearch::PushStyleColor.
@@ -290,8 +295,9 @@ namespace ImSearch
 	//-----------------------------------------------------------------------------
 
 	// Shows the default searchbar. Usually placed right after BeginSearch, or
-	// right after calling Submit. Ctrl+F focuses it. When its window appears,
-	// it may take keyboard focus and clear the query, see ImSearchBarFlags_FocusOnAppear.
+	// right after calling Submit. Ctrl+F focuses it, see ImSearchBarFlags_NoShortcut.
+	// When its window appears, it may take keyboard focus and clear the query,
+	// see ImSearchBarFlags_FocusOnAppear.
 	// Returns true if the user edited the query, either by typing or hitting the clear button.
 	IMSEARCH_API bool SearchBar(const char* hint = "Search", ImSearchBarFlags flags = 0);
 

@@ -126,7 +126,10 @@ bool ImSearch::SearchBar(const char* hint, ImSearchBarFlags flags)
 	{
 		ImGui::SetNextItemWidth(-FLT_MIN);
 	}
-	ImGui::SetNextItemShortcut(ImGuiMod_Ctrl | ImGuiKey_F);
+	if ((flags & ImSearchBarFlags_NoShortcut) == 0)
+	{
+		ImGui::SetNextItemShortcut(ImGuiMod_Ctrl | ImGuiKey_F);
+	}
 
 	std::string& userQuery = search.Input.UserQuery;
 
